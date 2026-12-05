@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GuestMint — Free Remote Podcast &amp; Interview Recording Studio</title>
+<meta name="description" content="Record a podcast or interview with a guest anywhere in the world, free. Each person records on their own device, so both voices stay studio-clear. No sign-up, no uploads, nothing leaves your browser until you download it.">
+<link rel="canonical" href="https://guestmint.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GuestMint — Free Remote Podcast & Interview Recording Studio">
+<meta property="og:description" content="Send your guest one link. You both record locally, so both voices stay clear — then clean up the audio in your browser. Free, no sign-up, no uploads.">
+<meta property="og:url" content="https://guestmint.pages.dev/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2300C853'/><circle cx='50' cy='50' r='17' fill='white'/></svg>">
+<link rel="stylesheet" href="/assets/css/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "GuestMint",
+  "url": "https://guestmint.pages.dev/",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Any (browser)",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.",
+  "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export"
+}
+</script>
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="logo" href="/"><span class="mark">●</span>Guest<span class="mint">Mint</span></a>
+    <span class="badge-local">100% in your browser · nothing uploaded</span>
+    <nav>
+      <a href="/how-it-works/">How it works</a>
+      <a href="/for-podcasters/">For podcasters</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ SCREEN 1 · LOBBY ============ -->
+  <section id="screen-lobby" class="screen active">
+    <div class="hero">
+      <h1>Record your guest like they're <span class="hl">in the room</span>.</h1>
+      <p class="lede">Send one link. Your guest joins from their browser — no app, no account. You each record on your own device, so both voices stay clear, then you download clean, separate tracks.</p>
+    </div>
+
+    <div class="grid2">
+      <div class="card brand">
+        <h3>Start a session</h3>
+        <p>Create a room and share the link with your guest.</p>
+        <label class="field" for="host-name">Your name</label>
+        <input type="text" id="host-name" placeholder="e.g. Ali" maxlength="40" autocomplete="name">
+        <label class="field" for="show-title">Episode title</label>
+        <input type="text" id="show-title" placeholder="e.g. The Morning Show — Ep 12" maxlength="80">
+        <button class="btn" id="btn-create">Create my room →</button>
+        <p class="error" id="create-error"></p>
+      </div>
+
+      <div class="card">
+        <h3>Join a session</h3>
+        <p>Your host sent you a code or a link? Enter it here.</p>
+        <label class="field" for="guest-name">Your name</label>
+        <input type="text" id="guest-name" placeholder="e.g. Sara" maxlength="40" autocomplete="name">
+        <label class="field" for="join-code">Room code</label>
+        <input type="text" id="join-code" class="code-input" placeholder="ABC-234" maxlength="40">
+        <button class="btn secondary" id="btn-join">Join the room →</button>
+        <p class="error" id="join-error"></p>
+      </div>
+    </div>
+
+    <div class="notice">
+      <p><strong>How the quality works:</strong> the call travels over the internet, but the <em>recording</em> doesn't. Each side records its own microphone locally, at full quality — a shaky connection can make the live call crackle, but it can never touch the recording.</p>
+    </div>
+  </section>
+
+  <!-- ============ SCREEN 2 · DEVICE CHECK ============ -->
+  <section id="screen-check" class="screen">
+    <h2 id="check-heading">Check your camera and mic</h2>
+    <p class="sub">This is what your own recording will look and sound like. Only <em>you</em> record this feed — it is saved on this device, never uploaded.</p>
+
+    <div class="grid2">
+      <div>
+        <div class="vtile">
+          <video id="check-video" autoplay playsinline muted></video>
+          <span class="tag">You (preview)</span>
+          <div class="novideo hidden" id="check-novideo">No camera found.<br>You can still join with audio only.</div>
+        </div>
+        <label class="field" style="margin-top:16px;">Microphone level — speak now</label>
+        <div class="meter"><div id="check-meter"></div></div>
+      </div>
+      <div class="card">
+        <label class="field" for="sel-cam">Camera</label>
+        <select id="sel-cam"></select>
+        <label class="field" for="sel-mic">Microphone</label>
+        <select id="sel-mic"></select>
+        <p class="error" id="check-error"></p>
+        <p id="check-status" class="ok-msg"></p>
+        <button class="btn" id="btn-enter">Looks good — enter the room →</button>
+        <button class="btn secondary" id="btn-audio-only">Continue without camera</button>
+        <p style="color:var(--muted); font-size:0.9rem; margin-top:14px;">Your browser will ask permission for the camera and mic. GuestMint cannot see or hear anything until you allow it, and the recording only starts when the host presses Record.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SCREEN 3 · IN CALL ============ -->
+  <section id="screen-call" class="screen">
+    <h2 id="call-heading">Your room</h2>
+    <p class="sub" id="call-sub"></p>
+
+    <div id="share-box" class="card brand hidden">
+      <h3>Invite your guest</h3>
+      <p>Send them this link, or let them type the code at guestmint.pages.dev:</p>
+      <div class="room-code" id="share-code">······</div>
+      <div class="room-link" id="share-link"></div>
+      <div id="qr-box"></div>
+      <div class="btn-row">
+        <button class="btn small" id="btn-copy-link">Copy the link</button>
+      </div>
+      <p class="ok-msg" id="copy-msg"></p>
+    </div>
+
+    <div class="statusbar">
+      <span><span class="rec-dot" id="rec-dot"></span> <span id="rec-label">Not recording</span></span>
+      <span class="rec-time" id="rec-time">0:00</span>
+      <span class="quality" id="conn-quality">Connecting…</span>
+      <span class="quality" id="peer-state"></span>
+    </div>
+
+    <div class="videos">
+      <div class="vtile">
+        <video id="video-local" autoplay playsinline muted></video>
+        <span class="tag" id="tag-local">You</span>
+      </div>
+      <div class="vtile">
+        <video id="video-remote" autoplay playsinline></video>
+        <span class="tag" id="tag-remote">Waiting…</span>
+        <div class="novideo" id="remote-waiting">Waiting for the other person to join…</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn secondary" id="btn-mute">🎙 Mic on</button>
+      <button class="btn secondary" id="btn-cam">📷 Camera on</button>
+      <button class="btn secondary" id="btn-marker" disabled>🔖 Add marker</button>
+      <button class="btn" id="btn-record" disabled>● Start recording</button>
+      <button class="btn danger hidden" id="btn-stop">■ Stop &amp; finish</button>
+    </div>
+    <p class="error" id="call-error"></p>
+    <p style="color:var(--muted); font-size:0.92rem;" id="rec-note"></p>
+
+    <div class="grid2">
+      <div class="chat">
+        <div class="log" id="chat-log"></div>
+        <form id="chat-form">
+          <input type="text" id="chat-input" placeholder="Type a message…" maxlength="500" autocomplete="off">
+          <button type="submit">Send</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Markers</h3>
+        <p>Press <strong>Add marker</strong> (or the <strong>M</strong> key) at any moment worth finding later — a great quote, a topic change. Markers are saved with the session.</p>
+        <ul class="markers" id="marker-list"><li style="color:var(--muted)">No markers yet.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SCREEN 4 · STUDIO (POST-SESSION) ============ -->
+  <section id="screen-studio" class="screen">
+    <h2>Your session is recorded 🎉</h2>
+    <p class="sub">Everything below was recorded <strong>on this device</strong> and exists only here. Download your tracks now — if you close this tab without downloading, they are gone. That is the privacy promise working as designed.</p>
+
+    <div class="notice warn hidden" id="guest-send-note">
+      <p><strong>Guest — one important step:</strong> your track was recorded on <em>your</em> device, so your host cannot download it from their side. Download your track below and send the file to your host (WhatsApp, email or Drive — whatever you already use). Your host also kept a lower-quality live backup of your voice, just in case.</p>
+    </div>
+
+    <div id="track-list"></div>
+
+    <div class="card">
+      <h3>Session notes</h3>
+      <p id="notes-summary"></p>
+      <ul class="markers" id="notes-markers"></ul>
+      <div class="btn-row">
+        <button class="btn small secondary" id="btn-download-notes">Download notes (.txt)</button>
+        <button class="btn small" id="btn-again">Start a new session</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <nav>
+      <a href="/">Studio</a>
+      <a href="/how-it-works/">How it works</a>
+      <a href="/for-podcasters/">For podcasters</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+    <p>GuestMint is free. There is no server and no account: calls connect browser-to-browser, recordings are made and cleaned on your own device, and nothing is uploaded anywhere. Best on Chrome desktop.</p>
+  </div>
+</footer>
+
+<script src="/assets/js/vendor/peerjs.min.js"></script>
+<script src="/assets/js/vendor/qrcode.min.js"></script>
+<script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>

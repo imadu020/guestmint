@@ -1,0 +1,1 @@
+{"description":"GuestMint — free remote podcast/interview recording studio in the browser. Serverless WebRTC (PeerJS cloud broker), local separate-track recording, in-browser audio clean-up. Static site; package.json exists only so Node can run the unit tests in tests/.","name":"guestmint","private":true,"scripts":{"test":"node tests/run-tests.mjs"},"type":"module"}

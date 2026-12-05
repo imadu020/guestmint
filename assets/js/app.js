@@ -1,0 +1,654 @@
+/* GuestMint studio — lobby, device check, WebRTC call (PeerJS cloud
+   broker, media flows peer-to-peer), synced LOCAL recording on both
+   sides, chat, markers, and the post-session clean-up studio.
+   There is no GuestMint server: nothing is uploaded anywhere. */
+import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename } from './util.js';
+import { cleanTrack, encodeWav, waveformPeaks } from './dsp.js';
+
+const Peer = window.Peer;
+const $ = id => document.getElementById(id);
+
+const S = {
+  role: null,            // 'host' | 'guest'
+  myName: '',
+  peerName: '',
+  showTitle: 'GuestMint Session',
+  code: null,
+  peer: null,
+  conn: null,
+  call: null,
+  localStream: null,
+  remoteStream: null,
+  audioOnly: false,
+  connected: false,
+  recording: false,
+  recStartedAt: 0,       // performance.now() when recording started here
+  recTimer: null,
+  qualityTimer: null,
+  localRec: null, localChunks: [],
+  backupRec: null, backupChunks: [],
+  markers: [],           // {sec, by}
+  tracks: [],            // finished recordings for the studio screen
+  meterCtx: null, meterRAF: null,
+};
+
+function showScreen(name) {
+  for (const el of document.querySelectorAll('.screen')) el.classList.remove('active');
+  $('screen-' + name).classList.add('active');
+  window.scrollTo(0, 0);
+}
+function setErr(id, msg) { const el = $(id); if (el) el.textContent = msg || ''; }
+
+/* ---------------- Lobby ---------------- */
+
+$('btn-create').addEventListener('click', () => {
+  const name = $('host-name').value.trim();
+  if (!name) return setErr('create-error', 'Please enter your name — your guest will see it.');
+  S.role = 'host';
+  S.myName = name;
+  S.showTitle = $('show-title').value.trim() || 'GuestMint Session';
+  S.code = makeRoomCode();
+  enterCheck();
+});
+
+$('btn-join').addEventListener('click', () => {
+  const name = $('guest-name').value.trim();
+  if (!name) return setErr('join-error', 'Please enter your name — your host will see it.');
+  const code = parseRoomCode($('join-code').value);
+  if (!code) return setErr('join-error', 'That code doesn’t look right. It is 6 letters/numbers, like ABC-234 — or paste the whole link.');
+  S.role = 'guest';
+  S.myName = name;
+  S.code = code;
+  enterCheck();
+});
+
+/* A guest who opens the shared link lands with the code pre-filled. */
+const urlCode = parseRoomCode(location.search);
+if (urlCode) { $('join-code').value = formatRoomCode(urlCode); $('guest-name').focus(); }
+
+/* ---------------- Device check ---------------- */
+
+async function startPreview() {
+  stopPreviewTracks();
+  setErr('check-error', '');
+  const camId = $('sel-cam').value;
+  const micId = $('sel-mic').value;
+  const video = S.audioOnly ? false : (camId ? { deviceId: { exact: camId } } : true);
+  const audio = micId ? { deviceId: { exact: micId } } : true;
+  try {
+    S.localStream = await navigator.mediaDevices.getUserMedia({ video, audio });
+  } catch (e) {
+    if (!S.audioOnly) {
+      // No camera (or camera denied): fall back to audio-only.
+      try {
+        S.localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio });
+        S.audioOnly = true;
+      } catch (e2) {
+        setErr('check-error', 'We couldn’t reach a microphone. Check the browser’s permission (the icon in the address bar) and try again — a recording studio needs a mic.');
+        return;
+      }
+    } else {
+      setErr('check-error', 'We couldn’t reach a microphone. Check the browser’s permission (the icon in the address bar) and try again.');
+      return;
+    }
+  }
+  const v = $('check-video');
+  v.srcObject = S.localStream;
+  const hasVideo = S.localStream.getVideoTracks().length > 0;
+  $('check-novideo').classList.toggle('hidden', hasVideo);
+  $('check-status').textContent = hasVideo ? 'Camera and mic are working.' : 'Audio only — no camera will be recorded.';
+  await fillDeviceLists();
+  startMeter();
+}
+
+function stopPreviewTracks() {
+  if (S.localStream) { S.localStream.getTracks().forEach(t => t.stop()); S.localStream = null; }
+}
+
+async function fillDeviceLists() {
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const fill = (sel, kind, label) => {
+      const cur = sel.value;
+      const list = devs.filter(d => d.kind === kind);
+      sel.innerHTML = '';
+      list.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || `${label} ${i + 1}`;
+        sel.appendChild(o);
+      });
+      if (cur) sel.value = cur;
+      if (!list.length) { const o = document.createElement('option'); o.textContent = `No ${label.toLowerCase()} found`; sel.appendChild(o); }
+    };
+    fill($('sel-cam'), 'videoinput', 'Camera');
+    fill($('sel-mic'), 'audioinput', 'Microphone');
+  } catch (e) { /* pickers stay empty; default devices are used */ }
+}
+
+function startMeter() {
+  stopMeter();
+  if (!S.localStream || !S.localStream.getAudioTracks().length) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    S.meterCtx = ctx;
+    const src = ctx.createMediaStreamSource(S.localStream);
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    const tick = () => {
+      an.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128) / 128);
+      $('check-meter').style.width = Math.min(100, peak * 160) + '%';
+      S.meterRAF = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) { /* meter is a nicety, not a requirement */ }
+}
+function stopMeter() {
+  if (S.meterRAF) cancelAnimationFrame(S.meterRAF);
+  if (S.meterCtx) { S.meterCtx.close().catch(() => {}); S.meterCtx = null; }
+}
+
+function enterCheck() {
+  showScreen('check');
+  $('check-heading').textContent = S.role === 'host' ? 'Check your camera and mic' : `Joining ${formatRoomCode(S.code)} — check your camera and mic`;
+  if (!navigator.mediaDevices || !window.isSecureContext) {
+    setErr('check-error', 'This browser can’t open the camera/mic here. GuestMint needs a secure (https) page in a modern browser — Chrome on desktop works best.');
+    return;
+  }
+  startPreview();
+}
+
+$('sel-cam').addEventListener('change', () => { S.audioOnly = false; startPreview(); });
+$('sel-mic').addEventListener('change', startPreview);
+$('btn-audio-only').addEventListener('click', () => { S.audioOnly = true; startPreview(); });
+$('btn-enter').addEventListener('click', () => {
+  if (!S.localStream) return setErr('check-error', 'Still waiting for a working mic — see the message above.');
+  stopMeter();
+  enterCall();
+});
+
+/* ---------------- Call (PeerJS) ---------------- */
+
+/* Default: the free PeerJS Cloud broker. window.GM_PEER_OPTS may override
+   this before app.js loads — used by tools/boot-proof.mjs to run the same
+   code against a local broker when the sandbox proxy blocks the cloud. */
+const PEER_OPTS = window.GM_PEER_OPTS || {
+  host: '0.peerjs.com', port: 443, secure: true, path: '/',
+  config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] },
+  debug: 0,
+};
+
+function enterCall() {
+  showScreen('call');
+  $('video-local').srcObject = S.localStream;
+  $('tag-local').textContent = `${S.myName} (you)`;
+  $('tag-remote').textContent = 'Waiting…';
+  if (S.role === 'host') {
+    $('call-heading').textContent = S.showTitle;
+    $('call-sub').textContent = 'You are the host. Share the invite below — when your guest joins, you’ll see them here.';
+    $('share-box').classList.remove('hidden');
+    $('share-code').textContent = formatRoomCode(S.code);
+    const link = `${location.origin}${location.pathname}?room=${S.code}`;
+    $('share-link').textContent = link;
+    try {
+      const canvas = document.createElement('canvas');
+      window.QRCode.toCanvas(canvas, link, { width: 168, margin: 1 }, err => { if (!err) $('qr-box').appendChild(canvas); });
+    } catch (e) { /* QR is a bonus; the link and code are the essentials */ }
+    $('btn-record').textContent = '● Start recording';
+    $('rec-note').textContent = 'When you press Record, both sides start recording locally at full quality — your guest records on their own device too. You also keep a lower-quality live backup of your guest’s voice here, just in case.';
+    connectAsHost();
+  } else {
+    $('call-heading').textContent = `Room ${formatRoomCode(S.code)}`;
+    $('call-sub').textContent = 'You are the guest. Connecting you to your host…';
+    $('btn-record').textContent = 'Host controls recording';
+    $('rec-note').textContent = 'The host controls recording. Your voice and video are recorded on THIS device at full quality — at the end you’ll download your track here and send it to your host. Nothing is uploaded.';
+    connectAsGuest();
+  }
+  $('btn-stop').classList.remove('hidden');
+}
+
+function wireConn(conn) {
+  S.conn = conn;
+  conn.on('data', onData);
+  conn.on('close', () => {
+    $('peer-state').textContent = S.role === 'host' ? 'Guest has left the room.' : 'Host has left the room.';
+    setErr('call-error', 'The other side disconnected. If you recorded anything, press “Stop & finish” to get your tracks.');
+  });
+  conn.on('error', err => setErr('call-error', 'Connection hiccup: ' + (err && err.message ? err.message : err)));
+}
+
+function wireCall(call) {
+  S.call = call;
+  call.on('stream', remote => {
+    S.remoteStream = remote;
+    $('video-remote').srcObject = remote;
+    $('remote-waiting').classList.add('hidden');
+    $('tag-remote').textContent = S.peerName || 'Guest';
+    S.connected = true;
+    $('peer-state').textContent = 'Connected';
+    if (S.role === 'host') $('btn-record').disabled = false;
+    $('btn-marker').disabled = !S.recording;
+    startQualityPolling();
+    maybeStartBackup();
+  });
+  call.on('close', () => { $('peer-state').textContent = 'Call ended.'; });
+  call.on('error', err => setErr('call-error', 'Call error: ' + (err && err.message ? err.message : err)));
+}
+
+function connectAsHost() {
+  $('conn-quality').textContent = 'Opening your room…';
+  S.peer = new Peer(peerIdForCode(S.code), PEER_OPTS);
+  S.peer.on('open', () => { $('conn-quality').textContent = 'Room open — waiting for your guest to join.'; });
+  S.peer.on('connection', conn => {
+    wireConn(conn);
+    conn.on('open', () => conn.send({ t: 'welcome', name: S.myName, show: S.showTitle }));
+  });
+  S.peer.on('error', err => {
+    if (err.type === 'unavailable-id') {
+      // Code collision with another live room: quietly pick a new code.
+      S.code = makeRoomCode();
+      $('share-code').textContent = formatRoomCode(S.code);
+      const link = `${location.origin}${location.pathname}?room=${S.code}`;
+      $('share-link').textContent = link;
+      try { S.peer.destroy(); } catch (e) {}
+      connectAsHost();
+    } else if (err.type === 'network' || err.type === 'server-error') {
+      setErr('call-error', 'Could not reach the connection service. Check your internet and refresh to try again.');
+    } else {
+      setErr('call-error', 'Connection error: ' + err.type);
+    }
+  });
+}
+
+function connectAsGuest() {
+  $('conn-quality').textContent = 'Finding your host’s room…';
+  S.peer = new Peer(PEER_OPTS);
+  S.peer.on('open', () => {
+    const conn = S.peer.connect(peerIdForCode(S.code), { reliable: true });
+    wireConn(conn);
+    conn.on('open', () => conn.send({ t: 'hello', name: S.myName }));
+  });
+  S.peer.on('call', call => wireCall(call));
+  S.peer.on('error', err => {
+    if (err.type === 'peer-unavailable') {
+      setErr('call-error', 'We couldn’t find that room. Check the code — and ask your host to keep their room tab open, then refresh this page.');
+    } else if (err.type === 'network' || err.type === 'server-error') {
+      setErr('call-error', 'Could not reach the connection service. Check your internet and refresh to try again.');
+    } else {
+      setErr('call-error', 'Connection error: ' + err.type);
+    }
+  });
+}
+
+function onData(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.t) {
+    case 'hello': // host receives
+      S.peerName = msg.name || 'Guest';
+      $('tag-remote').textContent = S.peerName;
+      $('conn-quality').textContent = `${S.peerName} is here — starting the call…`;
+      // S.conn.peer is the guest's own peer id — call them back on it.
+      if (S.localStream && !S.call) wireCall(S.peer.call(S.conn.peer, S.localStream));
+      break;
+    case 'welcome': // guest receives
+      S.peerName = msg.name || 'Host';
+      S.showTitle = msg.show || S.showTitle;
+      $('call-heading').textContent = S.showTitle;
+      $('call-sub').textContent = `You are the guest of ${S.peerName}. Say hello!`;
+      break;
+    case 'rec-start':
+      startLocalRecording();
+      break;
+    case 'rec-stop':
+      stopLocalRecording();
+      break;
+    case 'chat':
+      addChat(msg.name || 'Guest', msg.text || '');
+      break;
+    case 'marker':
+      addMarker(msg.at || 0, msg.by || 'Guest', false);
+      break;
+  }
+}
+
+$('btn-copy-link').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('share-link').textContent); $('copy-msg').textContent = 'Link copied — send it to your guest.'; }
+  catch (e) { $('copy-msg').textContent = 'Copy failed — long-press / right-click the link to copy it.'; }
+});
+
+/* ---------------- Recording ---------------- */
+
+function pickMime() {
+  const candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+  for (const c of candidates) if (window.MediaRecorder && MediaRecorder.isTypeSupported(c)) return c;
+  return '';
+}
+
+function startLocalRecording() {
+  if (S.recording || !S.localStream) return;
+  const mime = pickMime();
+  S.localChunks = [];
+  try {
+    S.localRec = new MediaRecorder(S.localStream, mime ? { mimeType: mime } : undefined);
+  } catch (e) { setErr('call-error', 'This browser could not start recording: ' + e.message); return; }
+  S.localRec.ondataavailable = e => { if (e.data && e.data.size) S.localChunks.push(e.data); };
+  S.localRec.onstop = finishLocalTrack;
+  S.localRec.start(1000);
+  S.recording = true;
+  S.recStartedAt = performance.now();
+  $('rec-dot').classList.add('on');
+  $('rec-label').textContent = 'Recording — on this device';
+  $('btn-record').classList.add('hidden');
+  $('btn-marker').disabled = false;
+  clearInterval(S.recTimer);
+  S.recTimer = setInterval(() => { $('rec-time').textContent = fmtTime((performance.now() - S.recStartedAt) / 1000); }, 250);
+  maybeStartBackup();
+}
+
+function maybeStartBackup() {
+  // HOST ONLY: a lower-bitrate recording of the guest's incoming stream.
+  // It is the safety net, never the main track — and it is labelled so.
+  if (S.role !== 'host' || !S.recording || !S.remoteStream || S.backupRec) return;
+  const mime = pickMime();
+  S.backupChunks = [];
+  try {
+    S.backupRec = new MediaRecorder(S.remoteStream, {
+      ...(mime ? { mimeType: mime } : {}),
+      audioBitsPerSecond: 48000, videoBitsPerSecond: 300000,
+    });
+  } catch (e) { return; }
+  S.backupRec.ondataavailable = e => { if (e.data && e.data.size) S.backupChunks.push(e.data); };
+  S.backupRec.onstop = () => {
+    if (S.backupChunks.length) {
+      S.tracks.push({
+        title: `${S.peerName || 'Guest'} — backup (live-stream copy)`,
+        person: S.peerName || 'Guest', roleName: 'guest-backup',
+        blob: new Blob(S.backupChunks, { type: S.backupRec.mimeType || 'video/webm' }),
+        ext: (S.backupRec.mimeType || '').includes('mp4') ? 'mp4' : 'webm',
+        note: 'Recorded from the live call stream on the host’s device, so it follows the connection quality. The guest’s own local recording is the good one — this is only a safety net.',
+      });
+    }
+    S.backupRec = null;
+    maybeShowStudio();
+  };
+  S.backupRec.start(1000);
+}
+
+function stopLocalRecording() {
+  if (S.backupRec && S.backupRec.state !== 'inactive') S.backupRec.stop();
+  if (S.localRec && S.localRec.state !== 'inactive') { S.localRec.stop(); }
+  else finishLocalTrack();
+}
+
+function finishLocalTrack() {
+  const wasRecording = S.recording;
+  S.recording = false;
+  clearInterval(S.recTimer);
+  $('rec-dot').classList.remove('on');
+  $('rec-label').textContent = 'Recording stopped';
+  $('btn-marker').disabled = true;
+  if (wasRecording && S.localChunks.length) {
+    const mime = (S.localRec && S.localRec.mimeType) || 'video/webm';
+    S.tracks.push({
+      title: `${S.myName} — your track (${S.role})`,
+      person: S.myName, roleName: S.role,
+      blob: new Blob(S.localChunks, { type: mime }),
+      ext: mime.includes('mp4') ? 'mp4' : 'webm',
+      note: 'Recorded locally on this device at full quality — this is the main track.',
+    });
+  }
+  S.localChunks = [];
+  maybeShowStudio();
+}
+
+let studioShown = false;
+function maybeShowStudio() {
+  if (studioShown) return;
+  if (S.recording) return;
+  if (S.backupRec) return; // backup still flushing
+  if (!S.tracks.length) return;
+  studioShown = true;
+  buildStudio();
+}
+
+$('btn-record').addEventListener('click', () => {
+  if (S.role !== 'host') return;
+  if (S.conn && S.conn.open) S.conn.send({ t: 'rec-start' });
+  startLocalRecording();
+});
+
+$('btn-stop').addEventListener('click', () => {
+  if (S.recording) {
+    if (S.role === 'host' && S.conn && S.conn.open) S.conn.send({ t: 'rec-stop' });
+    stopLocalRecording();
+  } else if (S.tracks.length) {
+    maybeShowStudio();
+  } else {
+    // Nothing recorded: still finish gracefully back at the lobby.
+    location.href = location.pathname;
+  }
+});
+
+/* Mute / camera toggles act on the LOCAL stream only. */
+$('btn-mute').addEventListener('click', () => {
+  const t = S.localStream && S.localStream.getAudioTracks()[0];
+  if (!t) return;
+  t.enabled = !t.enabled;
+  $('btn-mute').textContent = t.enabled ? '🎙 Mic on' : '🔇 Mic muted';
+});
+$('btn-cam').addEventListener('click', () => {
+  const t = S.localStream && S.localStream.getVideoTracks()[0];
+  if (!t) return;
+  t.enabled = !t.enabled;
+  $('btn-cam').textContent = t.enabled ? '📷 Camera on' : '🚫 Camera off';
+});
+
+/* ---------------- Chat + markers ---------------- */
+
+function addChat(who, text) {
+  const p = document.createElement('p');
+  const b = document.createElement('span');
+  b.className = 'who'; b.textContent = who + ': ';
+  p.appendChild(b);
+  p.appendChild(document.createTextNode(text));
+  $('chat-log').appendChild(p);
+  $('chat-log').scrollTop = $('chat-log').scrollHeight;
+}
+$('chat-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('chat-input').value.trim();
+  if (!text) return;
+  $('chat-input').value = '';
+  addChat(S.myName + ' (you)', text);
+  if (S.conn && S.conn.open) S.conn.send({ t: 'chat', name: S.myName, text });
+});
+
+function addMarker(sec, by, broadcast) {
+  S.markers.push({ sec, by });
+  S.markers.sort((a, b) => a.sec - b.sec);
+  renderMarkers();
+  if (broadcast && S.conn && S.conn.open) S.conn.send({ t: 'marker', at: sec, by: S.myName });
+}
+function renderMarkers() {
+  const ul = $('marker-list');
+  ul.innerHTML = '';
+  if (!S.markers.length) { ul.innerHTML = '<li style="color:var(--muted)">No markers yet.</li>'; return; }
+  for (const m of S.markers) {
+    const li = document.createElement('li');
+    const s = document.createElement('span'); s.className = 'mt'; s.textContent = fmtTime(m.sec);
+    li.appendChild(s);
+    li.appendChild(document.createTextNode(` — marked by ${m.by}`));
+    ul.appendChild(li);
+  }
+}
+function pressMarker() {
+  if (!S.recording) return;
+  addMarker(markerOffsetSec(S.recStartedAt, performance.now()), S.myName, true);
+}
+$('btn-marker').addEventListener('click', pressMarker);
+document.addEventListener('keydown', e => {
+  if ((e.key === 'm' || e.key === 'M') && $('screen-call').classList.contains('active') && S.recording) pressMarker();
+});
+
+/* ---------------- Connection quality ---------------- */
+
+function startQualityPolling() {
+  clearInterval(S.qualityTimer);
+  S.qualityTimer = setInterval(async () => {
+    try {
+      const pc = S.call && S.call.peerConnection;
+      if (!pc) return;
+      const stats = await pc.getStats();
+      let rtt = null, jitter = null;
+      stats.forEach(r => {
+        if (r.type === 'remote-inbound-rtp' && r.roundTripTime != null) { rtt = r.roundTripTime; jitter = r.jitter; }
+        if (r.type === 'candidate-pair' && r.state === 'succeeded' && rtt == null && r.currentRoundTripTime != null) rtt = r.currentRoundTripTime;
+      });
+      if (rtt == null) return;
+      const label = rtt < 0.15 ? 'Good' : rtt < 0.35 ? 'Fair' : 'Weak';
+      $('conn-quality').textContent = `Call quality: ${label} (${Math.round(rtt * 1000)} ms${jitter != null ? `, jitter ${Math.round(jitter * 1000)} ms` : ''}) — remember: the recordings are local, so call quality never affects them.`;
+    } catch (e) { /* stats are best-effort */ }
+  }, 2500);
+}
+
+/* ---------------- Post-session studio ---------------- */
+
+function download(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+function drawWave(canvas, peaks) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width = canvas.clientWidth || 600;
+  const H = canvas.height = 74;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#00C853';
+  const n = peaks.length;
+  const bw = Math.max(1, W / n);
+  for (let i = 0; i < n; i++) {
+    const h = Math.max(2, peaks[i] * (H - 6));
+    ctx.fillRect(i * bw, (H - h) / 2, Math.max(1, bw - 0.5), h);
+  }
+}
+
+async function buildStudio() {
+  showScreen('studio');
+  if (S.role === 'guest') $('guest-send-note').classList.remove('hidden');
+  $('notes-summary').textContent = `${S.showTitle} — with ${S.myName}${S.peerName ? ' and ' + S.peerName : ''}. ${S.markers.length} marker${S.markers.length === 1 ? '' : 's'}.`;
+  const nm = $('notes-markers');
+  nm.innerHTML = '';
+  for (const m of S.markers) {
+    const li = document.createElement('li');
+    const s = document.createElement('span'); s.className = 'mt'; s.textContent = fmtTime(m.sec);
+    li.appendChild(s);
+    li.appendChild(document.createTextNode(` — ${m.by}`));
+    nm.appendChild(li);
+  }
+  const list = $('track-list');
+  list.innerHTML = '';
+  for (const track of S.tracks) list.appendChild(await buildTrackCard(track));
+}
+
+async function buildTrackCard(track) {
+  const card = document.createElement('div');
+  card.className = 'track';
+  const url = URL.createObjectURL(track.blob);
+  card.innerHTML = `
+    <h3></h3>
+    <div class="meta"></div>
+    <canvas class="wave"></canvas>
+    <video class="thumb" controls src="${url}" style="max-height:220px; background:#0c120d; border-radius:8px;"></video>
+    <div class="clean-controls">
+      <label><input type="checkbox" class="cc-level" checked> Auto-level (steady volume)</label>
+      <label><input type="checkbox" class="cc-gate"> Noise gate (hush background hiss)</label>
+      <label>Silence tightening <input type="range" class="cc-strength" min="0" max="100" value="50"> <span class="cc-strength-val">50%</span></label>
+      <button class="btn small cc-run" style="flex:0 0 auto;">✨ Clean this track</button>
+    </div>
+    <p class="clean-result cc-result"></p>
+    <div class="btn-row">
+      <button class="btn small secondary cc-dl-orig">⬇ Original (${track.ext.toUpperCase()})</button>
+      <button class="btn small cc-dl-clean" disabled>⬇ Cleaned (WAV)</button>
+    </div>`;
+  card.querySelector('h3').textContent = track.title;
+  card.querySelector('.meta').textContent = `${track.note} Size so far: ${(track.blob.size / 1024 / 1024).toFixed(2)} MB.`;
+
+  let decoded = null;   // {channels, sampleRate}
+  let cleaned = null;   // {blob}
+  const result = card.querySelector('.cc-result');
+  const wave = card.querySelector('canvas.wave');
+
+  try {
+    const buf = await track.blob.arrayBuffer();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const audioBuf = await ctx.decodeAudioData(buf);
+    decoded = {
+      sampleRate: audioBuf.sampleRate,
+      channels: Array.from({ length: audioBuf.numberOfChannels }, (_, c) => audioBuf.getChannelData(c).slice()),
+    };
+    drawWave(wave, waveformPeaks(decoded.channels[0], 220));
+    card.querySelector('.meta').textContent =
+      `${track.note} Length: ${fmtTime(audioBuf.duration)} · ${(track.blob.size / 1024 / 1024).toFixed(2)} MB.`;
+    ctx.close().catch(() => {});
+  } catch (e) {
+    result.textContent = 'This browser could not decode the recording for clean-up — the original download below still works perfectly.';
+    card.querySelector('.cc-run').disabled = true;
+  }
+
+  card.querySelector('.cc-strength').addEventListener('input', e => {
+    card.querySelector('.cc-strength-val').textContent = e.target.value + '%';
+  });
+  card.querySelector('.cc-dl-orig').addEventListener('click', () => {
+    download(track.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'original', ext: track.ext }));
+  });
+  card.querySelector('.cc-dl-clean').addEventListener('click', () => {
+    if (cleaned) download(cleaned.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'clean', ext: 'wav' }));
+  });
+  card.querySelector('.cc-run').addEventListener('click', () => {
+    if (!decoded) return;
+    const out = cleanTrack(decoded.channels, decoded.sampleRate, {
+      strength: Number(card.querySelector('.cc-strength').value) / 100,
+      autoLevel: card.querySelector('.cc-level').checked,
+      gate: card.querySelector('.cc-gate').checked,
+    });
+    cleaned = { blob: new Blob([encodeWav(out.channels, decoded.sampleRate)], { type: 'audio/wav' }) };
+    drawWave(wave, waveformPeaks(out.channels[0], 220));
+    const before = decoded.channels[0].length / decoded.sampleRate;
+    const after = out.channels[0].length / decoded.sampleRate;
+    result.textContent = out.secondsSaved > 0.05
+      ? `Cleaned: ${fmtTime(before)} → ${fmtTime(after)} — ${out.secondsSaved.toFixed(1)}s of dead air removed. Download the WAV below.`
+      : `Cleaned: levels steadied, no long silences found to trim (${fmtTime(after)}). Download the WAV below.`;
+    card.querySelector('.cc-dl-clean').disabled = false;
+  });
+  return card;
+}
+
+$('btn-download-notes').addEventListener('click', () => {
+  const lines = [
+    S.showTitle,
+    `Recorded with GuestMint — ${new Date().toLocaleString()}`,
+    `Host/guest: ${S.myName}${S.peerName ? ' + ' + S.peerName : ''}`,
+    '',
+    'Markers:',
+    ...(S.markers.length ? S.markers.map(m => `  ${fmtTime(m.sec)} — ${m.by}`) : ['  (none)']),
+    '',
+    'Reminder: each person’s main track was recorded on their own device.',
+    'The host also holds a lower-quality live backup of the guest’s voice.',
+  ];
+  download(new Blob([lines.join('\n')], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
+});
+$('btn-again').addEventListener('click', () => { location.href = location.pathname; });
+
+/* Warn before closing the tab while there are undownloaded tracks. */
+window.addEventListener('beforeunload', e => {
+  if (S.recording || (studioShown && S.tracks.length)) { e.preventDefault(); e.returnValue = ''; }
+});

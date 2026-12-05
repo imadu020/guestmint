@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How GuestMint Works — Local Recording, Separate Tracks, No Uploads</title>
+<meta name="description" content="GuestMint connects two browsers directly for the call, but records each person locally on their own device. Here is exactly how it works, what the host's backup is, and what the honest limits are.">
+<link rel="canonical" href="https://guestmint.pages.dev/how-it-works/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2300C853'/><circle cx='50' cy='50' r='17' fill='white'/></svg>">
+<link rel="stylesheet" href="/assets/css/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="logo" href="/"><span class="mark">●</span>Guest<span class="mint">Mint</span></a>
+    <span class="badge-local">100% in your browser · nothing uploaded</span>
+    <nav>
+      <a href="/how-it-works/">How it works</a>
+      <a href="/for-podcasters/">For podcasters</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<section class="prose">
+  <h1>How GuestMint works</h1>
+  <p>Most recording tools send your guest's voice across the internet and record <em>that</em> — so a weak connection means a crackly recording. GuestMint flips it around: the call travels over the internet, but the recording never does.</p>
+
+  <h2>The four steps</h2>
+  <ol class="steps">
+    <li><strong>The host creates a room.</strong> GuestMint makes a short room code (like ABC-234) and a shareable link with a QR code. There is no account and no server holding the room — the host's open browser tab <em>is</em> the room.</li>
+    <li><strong>The guest joins from the link.</strong> They type their name, check their camera and mic, and connect. The two browsers talk directly to each other (WebRTC, via a connection broker that only introduces them — like a phone exchange that connects the call and then steps away).</li>
+    <li><strong>The host presses Record — and both devices record themselves.</strong> The guest's voice is captured by the guest's own microphone, on the guest's own device, at full quality. A bad connection can make the live conversation stutter; it cannot touch either recording.</li>
+    <li><strong>Everyone downloads their own track.</strong> When the session ends, each person downloads their recording from their own browser. The guest then sends their file to the host (WhatsApp, email, Drive — whatever they already use). Nothing passes through GuestMint, because GuestMint has no server to pass through.</li>
+  </ol>
+
+  <h2>About the host's backup</h2>
+  <p>Guests sometimes forget to send their file. So while recording, the host's browser <em>also</em> quietly records the guest's incoming live stream as a backup. That backup follows the live connection quality — it is a safety net, clearly labelled as one, never a replacement for the guest's own track.</p>
+
+  <h2>The clean-up studio</h2>
+  <p>After the session, each track can be cleaned right in the browser: long silences are tightened or trimmed, volume is levelled, and an optional noise gate hushes steady background hiss. The cleaned track downloads as a WAV file, ready for any editor. All of it happens on your device.</p>
+
+  <h2>The honest limits</h2>
+  <ul>
+    <li><strong>Best on Chrome desktop.</strong> Other modern browsers mostly work; Safari's recording support is the shakiest.</li>
+    <li><strong>The host's tab is the room.</strong> If the host closes their tab, the room closes. Keep it open for the whole session.</li>
+    <li><strong>Recordings live in the browser until downloaded.</strong> Close the tab without downloading and the track is gone — that is the privacy design, and the studio screen warns you clearly.</li>
+    <li><strong>Long sessions need room.</strong> Recordings are held in your device's memory/storage while you record; very long sessions on low-end phones can run out. For a long interview, a laptop is the safer seat.</li>
+    <li><strong>One guest per room.</strong> GuestMint is built for two-person conversations — a host and one guest.</li>
+  </ul>
+
+  <p><a href="/">← Back to the studio</a></p>
+</section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <nav>
+      <a href="/">Studio</a>
+      <a href="/how-it-works/">How it works</a>
+      <a href="/for-podcasters/">For podcasters</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+    <p>GuestMint is free. There is no server and no account: calls connect browser-to-browser, recordings are made and cleaned on your own device, and nothing is uploaded anywhere.</p>
+  </div>
+</footer>
+</body>
+</html>
