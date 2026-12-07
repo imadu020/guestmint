@@ -309,3 +309,23 @@ footer.site a { color: #fff; font-weight: 600; text-decoration: none; }
 .ad-label{display:none;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#666;text-align:center;margin-bottom:6px}
 .ad-slot.filled .ad-label{display:block}
 @media (max-width:760px){.ad-slot.leader-slot{display:none}}
+
+/* Pass 2 refinement: focus/selection states, anchor offset, reduced motion, 360px header.
+   In-call carve-out kept: nothing here changes #screen-call type or geometry —
+   only the brand token colour reaches it, as in Pass 1. */
+::selection{background:var(--tint-2);color:var(--ink)}
+:focus-visible{outline:3px solid var(--brand-ink);outline-offset:2px;border-radius:4px}
+.hero-band :focus-visible,.closing-band :focus-visible{outline-color:#fff}
+html{scroll-padding-top:84px}
+@media (max-width:640px){
+  header.site .wrap{flex-wrap:wrap;padding-top:8px;padding-bottom:8px;gap:8px}
+  .logo{font-size:1.1rem}
+  .logo .mark{width:28px;height:28px}
+  .badge-local{display:none}
+  header.site nav{margin-left:0;gap:12px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;font-size:.9rem}
+  header.site nav::-webkit-scrollbar{display:none}
+  .wrap{padding:0 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
