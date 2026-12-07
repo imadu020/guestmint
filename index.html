@@ -22,6 +22,9 @@ gtag('config', 'G-GS6G2HCK48');
 <meta property="og:image" content="https://guestmint.pages.dev/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2300C853'/><circle cx='50' cy='50' r='17' fill='white'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/style.css">
 <script type="application/ld+json">
 {
@@ -58,7 +61,10 @@ gtag('config', 'G-GS6G2HCK48');
 
   <!-- ============ SCREEN 1 · LOBBY ============ -->
   <section id="screen-lobby" class="screen active">
+    <div class="hero-band bleed">
+    <div class="band-in">
     <div class="hero">
+      <p class="eyebrow eyebrow--deep">Remote recording studio</p>
       <h1>Record your guest like they're <span class="hl">in the room</span>.</h1>
       <p class="lede">Send one link. Your guest joins from their browser — no app, no account. You each record on your own device, so both voices stay clear, then you download clean, separate tracks. <strong>Completely free</strong> — no sign-up, no uploads, no catch. Host often? Your setup and past sessions are remembered on this device, so your next session opens in one click.</p>
     </div>
@@ -87,6 +93,38 @@ gtag('config', 'G-GS6G2HCK48');
       </div>
     </div>
 
+    <div class="proof-row">
+      <div class="stat"><span class="stat-num">2</span><span class="stat-label">Separate local tracks — one for you, one for your guest</span></div>
+      <div class="stat"><span class="stat-num">0</span><span class="stat-label">Uploads — recordings never pass through a server</span></div>
+      <div class="stat"><span class="stat-num">WAV</span><span class="stat-label">Cleaned export from the in-browser studio</span></div>
+      <div class="stat"><span class="stat-num">100%</span><span class="stat-label">Free — no sign-up, no account, no catch</span></div>
+    </div>
+
+    <div class="session-panel" aria-hidden="true">
+      <div class="sp-bar">
+        <span><span class="rec-dot on"></span> Recording</span>
+        <span class="rec-time">12:47</span>
+        <span class="quality">Separate local tracks · the live call is only the preview</span>
+      </div>
+      <div class="videos">
+        <div class="vtile">
+          <div class="sp-face"><span>A</span></div>
+          <span class="tag">You · host</span>
+        </div>
+        <div class="vtile">
+          <div class="sp-face"><span>S</span></div>
+          <span class="tag">Sara · guest</span>
+        </div>
+      </div>
+      <div class="sp-meters">
+        <div class="meter"><div style="width:64%"></div></div>
+        <div class="meter"><div style="width:42%"></div></div>
+      </div>
+    </div>
+    </div>
+    </div>
+
+    <div class="lobby-rest">
     <div class="notice">
       <p><strong>How the quality works:</strong> the call travels over the internet, but the <em>recording</em> doesn't. Each side records its own microphone locally, at full quality — a shaky connection can make the live call crackle, but it can never touch the recording.</p>
     </div>
@@ -117,6 +155,47 @@ gtag('config', 'G-GS6G2HCK48');
     </div>
 
     <div class="ad-slot leader-slot" data-slot="page-top"></div>
+    </div>
+
+    <div class="feat-band bleed">
+    <div class="band-in">
+      <p class="eyebrow">Why GuestMint</p>
+      <h2 class="sec-title">A shaky connection can crackle the call. It can't touch the recording.</h2>
+      <p class="sec-lede">GuestMint records where the sound actually is — on each person's own device — and keeps everything else in the browser too.</p>
+      <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></div>
+          <h3>Separate local tracks</h3>
+          <p>Each side records its own microphone and camera on its own device, at full quality — the recording never travels over the call connection.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9"/><path d="M19 8h1"/><path d="M4 16h3"/><path d="M13 16h7"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg></div>
+          <h3>Clean-up studio built in</h3>
+          <p>Trim and tighten silences, hush background hiss with the noise gate, and auto-level the volume — then download the cleaned track as WAV.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg></div>
+          <h3>Markers and show notes</h3>
+          <p>Drop a marker at any moment worth finding again. Markers from both sides export as a show-notes file, with names and episode title in every file name.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6Z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>Nothing uploaded, ever</h3>
+          <p>There is no GuestMint server. A public broker only introduces the two browsers, and your setup and history stay in this browser, on this device.</p>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <div class="closing-band bleed">
+    <div class="band-in">
+      <p class="eyebrow eyebrow--deep">GuestMint</p>
+      <h2 class="closing-title">Record your guest like they're in the room.</h2>
+      <p class="closing-sub">Create a room, send one link, and download clean, separate tracks — free, with no sign-up.</p>
+      <a class="btn btn-light" href="#host-name">Start a session</a>
+      <p class="closing-honest">The honest limit: calls connect browser-to-browser over WebRTC, so your real devices and network decide how a call connects — best on Chrome desktop, and Safari's recording support is the shakiest. The host's open tab is the room; close it and the room closes.</p>
+    </div>
+    </div>
   </section>
 
   <!-- ============ SCREEN 2 · DEVICE CHECK ============ -->
