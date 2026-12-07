@@ -618,6 +618,20 @@ function download(blob, filename) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
+/* Adsterra Smartlink — the site's real Smartlink URL, the same one the
+   footer carries as its labelled "Sponsored" link. On a genuine
+   recorded-track download the download proceeds normally and the
+   Smartlink also opens once per browser session (sessionStorage gate)
+   in a new tab. It never blocks, delays or replaces the download. */
+const SMARTLINK_URL = 'https://arwf.org/4/2ce1ce7ed4287aa7296ef089b6a4412c';
+function smartlinkOnce() {
+  try {
+    if (sessionStorage.getItem('gm-smartlink-opened')) return;
+    sessionStorage.setItem('gm-smartlink-opened', '1');
+    window.open(SMARTLINK_URL, '_blank', 'noopener');
+  } catch (e) { /* an ad must never break a download */ }
+}
+
 function drawWave(canvas, peaks) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width = canvas.clientWidth || 600;
@@ -700,10 +714,11 @@ async function buildTrackCard(track) {
     card.querySelector('.cc-strength-val').textContent = e.target.value + '%';
   });
   card.querySelector('.cc-dl-orig').addEventListener('click', () => {
+    smartlinkOnce();
     download(track.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'original', ext: track.ext }));
   });
   card.querySelector('.cc-dl-clean').addEventListener('click', () => {
-    if (cleaned) download(cleaned.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'clean', ext: 'wav' }));
+    if (cleaned) { smartlinkOnce(); download(cleaned.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'clean', ext: 'wav' })); }
   });
   card.querySelector('.cc-run').addEventListener('click', () => {
     if (!decoded) return;
