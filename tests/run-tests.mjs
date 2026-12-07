@@ -13,6 +13,15 @@ import {
   sanitizeHistoryEntry, loadHistory, addHistoryEntry, clearHistory,
   SETUP_KEY, HISTORY_KEY, HISTORY_LIMIT,
 } from '../assets/js/store.js';
+import {
+  levelFromBytes, levelToDb, gateTargetGain, smoothGain, wireAudioChain, wireMeterOnly,
+} from '../assets/js/live.js';
+import { analyzeTrackQuality } from '../assets/js/dsp.js';
+import { sanitizeMarkerLabel, formatShowNotes } from '../assets/js/util.js';
+import {
+  sanitizeVaultRecord, saveToVault, listVault, deleteFromVault,
+  createMemoryBackend, VAULT_LIMIT,
+} from '../assets/js/vault.js';
 
 let pass = 0, fail = 0;
 function ok(cond, name) { if (cond) { pass++; } else { fail++; console.log('  FAIL:', name); } }
@@ -229,6 +238,134 @@ function fakeStorage() {
   ok(loadHistory(st).length === 0, 'history: corrupt JSON -> empty list');
 
   ok(clearHistory(st) === true && loadHistory(st).length === 0, 'history: clear empties it');
+}
+
+/* ---------- live: meter + noise-gate maths on synthetic audio ---------- */
+{
+  const silentBytes = new Uint8Array(256).fill(128);
+  const s = levelFromBytes(silentBytes);
+  ok(s.peak === 0 && s.rms === 0, 'live: digital silence measures 0');
+  const loudBytes = new Uint8Array(256);
+  for (let i = 0; i < loudBytes.length; i++) loudBytes[i] = i % 2 ? 255 : 1; // full-scale square
+  const l = levelFromBytes(loudBytes);
+  ok(l.peak > 0.98 && l.rms > 0.98, 'live: full-scale signal measures ~1');
+  ok(levelFromBytes(new Uint8Array(0)).rms === 0, 'live: empty buffer -> 0');
+  near(levelToDb(0.5), -6.02, 0.01, 'live: 0.5 -> -6dB');
+  ok(levelToDb(0) === -Infinity, 'live: 0 -> -inf dB');
+
+  ok(gateTargetGain({ enabled: false, levelDb: -80, thresholdDb: -45 }) === 1, 'gate: OFF by default passes everything');
+  ok(gateTargetGain({ enabled: true, levelDb: -30, thresholdDb: -45 }) === 1, 'gate: voice above threshold passes');
+  ok(gateTargetGain({ enabled: true, levelDb: -60, thresholdDb: -45 }) === 0, 'gate: hiss below threshold is closed out');
+  ok(gateTargetGain({ enabled: true, levelDb: -45, thresholdDb: -45 }) === 1, 'gate: exactly at threshold passes');
+  near(smoothGain(1, 0), 0.75, 1e-9, 'gate: gain fades one step toward target');
+  ok(smoothGain(0.1, 0) === 0 && smoothGain(0.9, 1) === 1, 'gate: smoothing clamps at target');
+}
+
+/* ---------- live: node wiring on a stub AudioContext ---------- */
+function stubNode(name) {
+  return { name, connections: [], gain: { value: 1 }, fftSize: 0,
+    connect(to) { this.connections.push(to.name); },
+    getByteTimeDomainData(buf) { buf.fill(128); } };
+}
+function stubCtx() {
+  const nodes = {};
+  return { nodes,
+    createMediaStreamSource: () => (nodes.source = stubNode('source')),
+    createAnalyser: () => (nodes.analyser = stubNode('analyser')),
+    createGain: () => (nodes.gate = stubNode('gate')),
+    createMediaStreamDestination: () => { const d = stubNode('destination'); d.stream = { fake: true }; nodes.destination = d; return d; } };
+}
+{
+  const ctx = stubCtx();
+  const chain = wireAudioChain(ctx, { fakeStream: true });
+  ok(ctx.nodes.source.connections.includes('analyser'), 'wiring: source taps the meter analyser');
+  ok(ctx.nodes.source.connections.includes('gate'), 'wiring: source feeds the gate');
+  ok(ctx.nodes.gate.connections.includes('destination'), 'wiring: gate feeds the destination stream');
+  ok(chain.stream === ctx.nodes.destination.stream, 'wiring: chain exposes the destination stream');
+  // Silent synthetic input + gate on -> gain fades shut; gate off -> stays open.
+  const t1 = chain.tick({ enabled: true, thresholdDb: -45 });
+  ok(t1.rms === 0 && t1.gain < 1, 'wiring: tick measures silence and starts closing the gate');
+  chain.tick({ enabled: true, thresholdDb: -45 }); chain.tick({ enabled: true, thresholdDb: -45 }); chain.tick({ enabled: true, thresholdDb: -45 });
+  ok(ctx.nodes.gate.gain.value === 0, 'wiring: gate fully closed after fades on silence');
+  const tOff = chain.tick({ enabled: false, thresholdDb: -45 });
+  ok(tOff.gain > 0, 'wiring: gate off re-opens the path');
+
+  const ctx2 = stubCtx();
+  const meter = wireMeterOnly(ctx2, { fakeStream: true });
+  ok(ctx2.nodes.source.connections.length === 1 && ctx2.nodes.source.connections[0] === 'analyser', 'wiring: remote meter taps analyser only, signal untouched');
+  ok(meter.tick().rms === 0, 'wiring: remote meter reads silence');
+}
+
+/* ---------- markers: labels + show-notes export format ---------- */
+{
+  ok(sanitizeMarkerLabel('  big   claim here ') === 'big claim here', 'marker label: whitespace collapsed');
+  ok(sanitizeMarkerLabel('x'.repeat(200)).length === 120, 'marker label: capped at 120');
+  const notes = formatShowNotes({
+    title: 'My Show — Ep 3', when: '7 Dec 2026', names: 'Ali + Sara',
+    markers: [
+      { sec: 125, by: 'Ali', label: 'The big claim' },
+      { sec: 5, by: 'Sara', label: '' },
+      { sec: 65, by: 'Ali' },
+    ],
+  });
+  const lines = notes.split('\n');
+  ok(lines[0] === 'My Show — Ep 3', 'notes: title line');
+  ok(lines.includes('Chapter markers:'), 'notes: markers heading');
+  ok(lines.includes('  0:05 — (marked by Sara)'), 'notes: unlabelled marker line, sorted first');
+  ok(lines.includes('  1:05 — (marked by Ali)'), 'notes: marker without label field');
+  ok(lines.includes('  2:05 — The big claim (marked by Ali)'), 'notes: labelled marker line with timestamp');
+  ok(notes.indexOf('0:05') < notes.indexOf('2:05'), 'notes: markers exported in recording order');
+  ok(formatShowNotes({ title: 'T', when: '', names: '', markers: [] }).includes('  (none)'), 'notes: empty markers stated honestly');
+}
+
+/* ---------- quality report: maths on synthetic buffers ---------- */
+{
+  // 1s tone, 2s silence, 1s tone with exactly 100 planted full-scale samples.
+  const clipped = tone(1, 0.5);
+  for (let i = 100; i < 200; i++) clipped[i] = 1.0;
+  const sig = concat(tone(1, 0.5), silence(2), clipped);
+  const q = analyzeTrackQuality(sig, SR, {});
+  near(q.durationSec, 4, 0.001, 'quality: duration from real samples');
+  ok(q.clippingCount === 100, `quality: planted clipping counted exactly (got ${q.clippingCount})`);
+  near(q.longestSilenceSec, 2, 0.05, 'quality: longest silence span measured');
+  near(q.longestSilenceStartSec, 1, 0.05, 'quality: longest silence located');
+  near(q.peak, 1, 1e-9, 'quality: peak at full scale');
+  const clean = analyzeTrackQuality(tone(2, 0.4), SR, {});
+  ok(clean.clippingCount === 0 && clean.longestSilenceSec === 0, 'quality: clean tone reports zero clipping and no silence');
+  const quiet = analyzeTrackQuality(silence(1.5), SR, {});
+  near(quiet.longestSilenceSec, 1.5, 0.05, 'quality: all-silent track is one long span');
+}
+
+/* ---------- vault: save / list / delete in a storage stub ---------- */
+{
+  const backend = createMemoryBackend();
+  const blobA = new Blob(['aaaa'], { type: 'video/webm' });
+  const blobB = new Blob(['bbbbbb'], { type: 'video/webm' });
+  ok(sanitizeVaultRecord({ title: 'No blob' }) === null, 'vault: record without a blob refused');
+  ok(sanitizeVaultRecord({ blob: { size: 0 } }) === null, 'vault: empty blob refused');
+  ok(sanitizeVaultRecord(null) === null, 'vault: junk refused');
+
+  const r1 = await saveToVault(backend, { title: 'Ali — your track (host)', person: 'Ali', roleName: 'host', ext: 'webm', blob: blobA }, 1700000000000);
+  ok(!!r1 && r1.size === 4 && r1.savedAt === 1700000000000, 'vault: finished track saved with size + date');
+  const r2 = await saveToVault(backend, { title: 'Sara — backup', person: 'Sara', roleName: 'guest-backup', ext: 'webm', blob: blobB }, 1700000100000);
+  let list = await listVault(backend);
+  ok(list.length === 2 && list[0].id === r2.id, 'vault: list is newest first');
+  ok(list[1].blob === blobA, 'vault: the actual blob is what comes back');
+
+  ok(await deleteFromVault(backend, r1.id) === true, 'vault: delete reports success');
+  list = await listVault(backend);
+  ok(list.length === 1 && list[0].id === r2.id, 'vault: deleted track is gone from the list');
+  ok(await deleteFromVault(backend, '') === false, 'vault: delete without id refused');
+
+  // Cap: the vault never grows past VAULT_LIMIT; oldest are dropped.
+  const b2 = createMemoryBackend();
+  for (let i = 0; i < VAULT_LIMIT + 3; i++) {
+    await saveToVault(b2, { title: 'T' + i, blob: new Blob(['x']) }, 1700000000000 + i * 1000);
+  }
+  const capped = await listVault(b2);
+  ok(capped.length === VAULT_LIMIT && capped[0].title === 'T' + (VAULT_LIMIT + 2), 'vault: capped at limit, newest kept');
+
+  ok((await listVault(null)).length === 0 && (await saveToVault(null, { blob: blobA })) === null, 'vault: missing backend degrades quietly');
 }
 
 console.log(`\nGuestMint tests: ${pass} passed, ${fail} failed`);

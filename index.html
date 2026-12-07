@@ -33,11 +33,11 @@ gtag('config', 'G-GS6G2HCK48');
   "operatingSystem": "Any (browser)",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.",
-  "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, session setup and recording history saved on your own device"
+  "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, live level meters, a per-microphone live noise gate, chapter markers with show-notes export, a post-session quality report measured from the recorded tracks, a recording vault that keeps finished tracks on your own device, session setup and recording history saved on your own device"
 }
 </script>
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}, {"@type": "SoftwareApplication", "name": "GuestMint", "url": "https://guestmint.pages.dev/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (browser)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.", "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, session setup and recording history saved on your own device"}]}
+{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}, {"@type": "SoftwareApplication", "name": "GuestMint", "url": "https://guestmint.pages.dev/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (browser)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.", "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, live level meters, a per-microphone live noise gate, chapter markers with show-notes export, a post-session quality report measured from the recorded tracks, a recording vault that keeps finished tracks on your own device, session setup and recording history saved on your own device"}]}
 </script>
 </head>
 <body>
@@ -110,6 +110,12 @@ gtag('config', 'G-GS6G2HCK48');
       </div>
     </div>
 
+    <div class="card saved-panel hidden" id="vault-panel-lobby">
+      <h3>Recordings on this device</h3>
+      <p><strong>Kept in this browser only (IndexedDB) — never uploaded.</strong> Finished tracks are kept here until you download or delete them, so a track survives closing the studio screen. Deleting one here removes it for good. This keeps finished tracks only — it cannot bring back a recording from a tab that closed mid-take.</p>
+      <ul class="markers" id="vault-list-lobby"></ul>
+    </div>
+
     <div class="ad-slot leader-slot" data-slot="page-top"></div>
   </section>
 
@@ -178,6 +184,27 @@ gtag('config', 'G-GS6G2HCK48');
       </div>
     </div>
 
+    <div class="grid2" style="margin-top:12px;">
+      <div>
+        <label class="field">Your level — live</label>
+        <div class="meter"><div id="meter-local"></div></div>
+      </div>
+      <div>
+        <label class="field">Their level — live</label>
+        <div class="meter"><div id="meter-remote"></div></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3>Your microphone's noise gate (optional)</h3>
+      <p>Off by default — everything passes. Turn it on and sounds quieter than the threshold (a fan, room hiss) are hushed <em>on your device, before anything is sent or recorded</em>. It only ever affects your own microphone — your guest controls theirs on their device.</p>
+      <div class="clean-controls">
+        <label><input type="checkbox" id="gate-enabled"> Noise gate on</label>
+        <label>Threshold <input type="range" id="gate-threshold" min="-60" max="-20" step="1" value="-45"> <span id="gate-threshold-val">-45 dB</span></label>
+      </div>
+      <p class="ok-msg" id="gate-state">Gate off — everything passes (the default).</p>
+    </div>
+
     <div class="controls">
       <button class="btn secondary" id="btn-mute">🎙 Mic on</button>
       <button class="btn secondary" id="btn-cam">📷 Camera on</button>
@@ -197,8 +224,10 @@ gtag('config', 'G-GS6G2HCK48');
         </form>
       </div>
       <div class="card">
-        <h3>Markers</h3>
-        <p>Press <strong>Add marker</strong> (or the <strong>M</strong> key) at any moment worth finding later — a great quote, a topic change. Markers are saved with the session.</p>
+        <h3>Chapter markers</h3>
+        <p>Press <strong>Add marker</strong> (or the <strong>M</strong> key) at any moment worth finding later — a great quote, a topic change. Type an optional label first and it travels with the marker; after the session, all markers export as a show-notes (.txt) file.</p>
+        <label class="field" for="marker-label">Marker label (optional)</label>
+        <input type="text" id="marker-label" placeholder="e.g. The big announcement" maxlength="120">
         <ul class="markers" id="marker-list"><li style="color:var(--muted)">No markers yet.</li></ul>
       </div>
     </div>
@@ -207,7 +236,7 @@ gtag('config', 'G-GS6G2HCK48');
   <!-- ============ SCREEN 4 · STUDIO (POST-SESSION) ============ -->
   <section id="screen-studio" class="screen">
     <h2>Your session is recorded 🎉</h2>
-    <p class="sub">Everything below was recorded <strong>on this device</strong> and exists only here. Download your tracks now — if you close this tab without downloading, they are gone. That is the privacy promise working as designed.</p>
+    <p class="sub">Everything below was recorded <strong>on this device</strong> and exists only here. Your finished tracks are also kept in this browser's recording vault (below, and on the home page) until you download or delete them — but download them now anyway: the vault lives in this browser, and clearing this site's browser data removes it.</p>
 
     <div class="notice warn hidden" id="guest-send-note">
       <p><strong>Guest — one important step:</strong> your track was recorded on <em>your</em> device, so your host cannot download it from their side. Download your track below and send the file to your host (WhatsApp, email or Drive — whatever you already use). Your host also kept a lower-quality live backup of your voice, just in case.</p>
@@ -221,9 +250,15 @@ gtag('config', 'G-GS6G2HCK48');
       <p style="color:var(--muted); font-size:0.92rem;">This session has been added to your history on this device — date, guest and length only, saved in this browser, never uploaded. You'll find it on the home page next time you visit.</p>
       <ul class="markers" id="notes-markers"></ul>
       <div class="btn-row">
-        <button class="btn small secondary" id="btn-download-notes">Download notes (.txt)</button>
+        <button class="btn small secondary" id="btn-download-notes">Download show notes (.txt)</button>
         <button class="btn small" id="btn-again">Start a new session</button>
       </div>
+    </div>
+
+    <div class="card hidden" id="vault-panel-studio">
+      <h3>Recordings on this device</h3>
+      <p>Finished tracks kept in this browser (IndexedDB) until you download or delete them — never uploaded anywhere.</p>
+      <ul class="markers" id="vault-list-studio"></ul>
     </div>
 
     <div class="ad-slot" data-slot="studio"></div>

@@ -181,6 +181,45 @@ export function softLimit(data, knee = 0.85) {
   return out;
 }
 
+/* Post-session quality report, measured from the actual recorded
+   samples (channel 0): how many samples sit at full scale (clipping —
+   the waveform hit the ceiling and the top was cut off), the longest
+   silent/dropout span (frame RMS under the threshold), and the real
+   duration. Pure maths on the decoded buffer, unit-tested on
+   synthetic buffers with planted clipping and silence. */
+export function analyzeTrackQuality(data, sampleRate, opts = {}) {
+  const clipLevel = opts.clipLevel ?? 0.999;
+  let clippingCount = 0;
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) {
+    const a = Math.abs(data[i]);
+    if (a > peak) peak = a;
+    if (a >= clipLevel) clippingCount++;
+  }
+  const threshold = dbToGain(opts.silenceThresholdDb ?? -50);
+  const frameSec = opts.frameSec ?? 0.02;
+  const frameSize = Math.max(1, Math.round(sampleRate * frameSec));
+  const frames = frameRms(data, frameSize);
+  let longest = 0, longestStart = 0, runStart = -1, runLen = 0;
+  for (let f = 0; f <= frames.length; f++) {
+    const silent = f < frames.length && frames[f] < threshold;
+    if (silent) {
+      if (runStart < 0) { runStart = f; runLen = 0; }
+      runLen++;
+    } else {
+      if (runStart >= 0 && runLen > longest) { longest = runLen; longestStart = runStart; }
+      runStart = -1; runLen = 0;
+    }
+  }
+  return {
+    durationSec: sampleRate > 0 ? data.length / sampleRate : 0,
+    clippingCount,
+    peak,
+    longestSilenceSec: longest * frameSec,
+    longestSilenceStartSec: longestStart * frameSec,
+  };
+}
+
 /* The full clean-up pipeline, in the order the UI describes:
    gate (optional) -> silence trim/tighten -> auto-level (normalize +
    gentle limiting). Works per channel; silence is judged on ch 0. */

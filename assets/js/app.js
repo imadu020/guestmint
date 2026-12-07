@@ -2,9 +2,11 @@
    broker, media flows peer-to-peer), synced LOCAL recording on both
    sides, chat, markers, and the post-session clean-up studio.
    There is no GuestMint server: nothing is uploaded anywhere. */
-import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename } from './util.js';
-import { cleanTrack, encodeWav, waveformPeaks } from './dsp.js';
+import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename, formatShowNotes, sanitizeMarkerLabel } from './util.js';
+import { cleanTrack, encodeWav, waveformPeaks, analyzeTrackQuality } from './dsp.js';
 import { loadSetup, saveSetup, clearSetup, hasSetup, loadHistory, addHistoryEntry, clearHistory } from './store.js';
+import { wireAudioChain, wireMeterOnly } from './live.js';
+import { createIndexedDbBackend, createMemoryBackend, saveToVault, listVault, deleteFromVault } from './vault.js';
 
 const Peer = window.Peer;
 const $ = id => document.getElementById(id);
@@ -31,6 +33,8 @@ const S = {
   markers: [],           // {sec, by}
   tracks: [],            // finished recordings for the studio screen
   meterCtx: null, meterRAF: null,
+  callStream: null,      // local stream after the live gate chain (call + recorder hear this)
+  liveCtx: null, localChain: null, remoteMeter: null, liveTimer: null,
 };
 
 function showScreen(name) {
@@ -98,6 +102,51 @@ $('btn-clear-history').addEventListener('click', () => {
   renderSavedPanel();
 });
 renderSavedPanel();
+
+/* ---------------- Recording vault (this device only, IndexedDB) ------
+   Finished tracks are also kept in this browser's IndexedDB until the
+   user downloads or deletes them. Fallback: an in-memory store for
+   this page view only, if IndexedDB is unavailable. */
+const vaultBackend = createIndexedDbBackend() || createMemoryBackend();
+
+async function renderVaultPanels() {
+  const items = await listVault(vaultBackend);
+  for (const suffix of ['lobby', 'studio']) {
+    const panel = $('vault-panel-' + suffix);
+    const list = $('vault-list-' + suffix);
+    if (!panel || !list) continue;
+    panel.classList.toggle('hidden', !items.length);
+    list.innerHTML = '';
+    for (const item of items) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.className = 'mt';
+      s.textContent = new Date(item.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      li.appendChild(s);
+      li.appendChild(document.createTextNode(` — ${item.title} · ${(item.size / 1024 / 1024).toFixed(2)} MB `));
+      const dl = document.createElement('button');
+      dl.className = 'btn small secondary'; dl.textContent = '⬇ Download';
+      dl.addEventListener('click', () => {
+        smartlinkOnce();
+        download(item.blob, item.filename || trackFilename({ show: item.title, person: item.person, role: item.roleName, kind: 'original', ext: item.ext }));
+      });
+      const del = document.createElement('button');
+      del.className = 'btn small secondary'; del.textContent = 'Delete';
+      del.addEventListener('click', async () => { await deleteFromVault(vaultBackend, item.id); renderVaultPanels(); });
+      li.appendChild(dl); li.appendChild(document.createTextNode(' ')); li.appendChild(del);
+      list.appendChild(li);
+    }
+  }
+}
+renderVaultPanels();
+
+async function vaultSave(track) {
+  await saveToVault(vaultBackend, {
+    title: track.title, person: track.person, roleName: track.roleName,
+    filename: trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'original', ext: track.ext }),
+    ext: track.ext, blob: track.blob,
+  });
+  renderVaultPanels();
+}
 
 /* ---------------- Lobby ---------------- */
 
@@ -264,8 +313,49 @@ const PEER_OPTS = window.GM_PEER_OPTS || {
   debug: 0,
 };
 
+/* Live meters + your own mic's optional noise gate. Your mic runs
+   through a WebAudio chain (analyser for the meter, a gain node for
+   the gate) and the call + your recorder hear the chain's output;
+   your guest's incoming audio is only metered, never touched — their
+   gate runs on their device. If WebAudio is unavailable, the raw
+   stream is used exactly as before. */
+function setupLiveAudio() {
+  S.callStream = S.localStream;
+  try {
+    if (!S.localStream || !S.localStream.getAudioTracks().length) return;
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    S.liveCtx = ctx;
+    S.localChain = wireAudioChain(ctx, S.localStream);
+    const out = new MediaStream();
+    for (const t of S.localStream.getVideoTracks()) out.addTrack(t);
+    out.addTrack(S.localChain.stream.getAudioTracks()[0]);
+    S.callStream = out;
+    clearInterval(S.liveTimer);
+    S.liveTimer = setInterval(() => {
+      if (S.localChain) {
+        const m = S.localChain.tick({
+          enabled: $('gate-enabled').checked,
+          thresholdDb: Number($('gate-threshold').value),
+        });
+        $('meter-local').style.width = Math.min(100, m.peak * 160) + '%';
+        $('gate-state').textContent = !$('gate-enabled').checked
+          ? 'Gate off — everything passes (the default).'
+          : (m.gateOpen ? 'Gate open — your voice is passing.' : 'Gate closed — quiet sounds are being hushed.');
+      }
+      if (S.remoteMeter) {
+        const r = S.remoteMeter.tick();
+        $('meter-remote').style.width = Math.min(100, r.peak * 160) + '%';
+      }
+    }, 90);
+  } catch (e) { S.callStream = S.localStream; /* meters/gate are an enhancement, never a blocker */ }
+}
+$('gate-threshold').addEventListener('input', () => {
+  $('gate-threshold-val').textContent = $('gate-threshold').value + ' dB';
+});
+
 function enterCall() {
   showScreen('call');
+  setupLiveAudio();
   $('video-local').srcObject = S.localStream;
   $('tag-local').textContent = `${S.myName} (you)`;
   $('tag-remote').textContent = 'Waiting…';
@@ -307,6 +397,9 @@ function wireCall(call) {
   S.call = call;
   call.on('stream', remote => {
     S.remoteStream = remote;
+    try {
+      if (S.liveCtx && remote.getAudioTracks().length) S.remoteMeter = wireMeterOnly(S.liveCtx, remote);
+    } catch (e) { /* remote meter is a nicety */ }
     $('video-remote').srcObject = remote;
     $('remote-waiting').classList.add('hidden');
     $('tag-remote').textContent = S.peerName || 'Guest';
@@ -374,7 +467,7 @@ function onData(msg) {
       $('tag-remote').textContent = S.peerName;
       $('conn-quality').textContent = `${S.peerName} is here — starting the call…`;
       // S.conn.peer is the guest's own peer id — call them back on it.
-      if (S.localStream && !S.call) wireCall(S.peer.call(S.conn.peer, S.localStream));
+      if (S.localStream && !S.call) wireCall(S.peer.call(S.conn.peer, S.callStream || S.localStream));
       break;
     case 'welcome': // guest receives
       S.peerName = msg.name || 'Host';
@@ -392,7 +485,7 @@ function onData(msg) {
       addChat(msg.name || 'Guest', msg.text || '');
       break;
     case 'marker':
-      addMarker(msg.at || 0, msg.by || 'Guest', false);
+      addMarker(msg.at || 0, msg.by || 'Guest', false, msg.label || '');
       break;
   }
 }
@@ -415,7 +508,7 @@ function startLocalRecording() {
   const mime = pickMime();
   S.localChunks = [];
   try {
-    S.localRec = new MediaRecorder(S.localStream, mime ? { mimeType: mime } : undefined);
+    S.localRec = new MediaRecorder(S.callStream || S.localStream, mime ? { mimeType: mime } : undefined);
   } catch (e) { setErr('call-error', 'This browser could not start recording: ' + e.message); return; }
   S.localRec.ondataavailable = e => { if (e.data && e.data.size) S.localChunks.push(e.data); };
   S.localRec.onstop = finishLocalTrack;
@@ -446,13 +539,15 @@ function maybeStartBackup() {
   S.backupRec.ondataavailable = e => { if (e.data && e.data.size) S.backupChunks.push(e.data); };
   S.backupRec.onstop = () => {
     if (S.backupChunks.length) {
-      S.tracks.push({
+      const backupTrack = {
         title: `${S.peerName || 'Guest'} — backup (live-stream copy)`,
         person: S.peerName || 'Guest', roleName: 'guest-backup',
         blob: new Blob(S.backupChunks, { type: S.backupRec.mimeType || 'video/webm' }),
         ext: (S.backupRec.mimeType || '').includes('mp4') ? 'mp4' : 'webm',
         note: 'Recorded from the live call stream on the host’s device, so it follows the connection quality. The guest’s own local recording is the good one — this is only a safety net.',
-      });
+      };
+      S.tracks.push(backupTrack);
+      vaultSave(backupTrack);
     }
     S.backupRec = null;
     maybeShowStudio();
@@ -485,13 +580,15 @@ function finishLocalTrack() {
       durationSec: (performance.now() - S.recStartedAt) / 1000,
     });
     const mime = (S.localRec && S.localRec.mimeType) || 'video/webm';
-    S.tracks.push({
+    const myTrack = {
       title: `${S.myName} — your track (${S.role})`,
       person: S.myName, roleName: S.role,
       blob: new Blob(S.localChunks, { type: mime }),
       ext: mime.includes('mp4') ? 'mp4' : 'webm',
       note: 'Recorded locally on this device at full quality — this is the main track.',
-    });
+    };
+    S.tracks.push(myTrack);
+    vaultSave(myTrack);
   }
   S.localChunks = [];
   maybeShowStudio();
@@ -559,11 +656,11 @@ $('chat-form').addEventListener('submit', e => {
   if (S.conn && S.conn.open) S.conn.send({ t: 'chat', name: S.myName, text });
 });
 
-function addMarker(sec, by, broadcast) {
-  S.markers.push({ sec, by });
+function addMarker(sec, by, broadcast, label = '') {
+  S.markers.push({ sec, by, label: sanitizeMarkerLabel(label) });
   S.markers.sort((a, b) => a.sec - b.sec);
   renderMarkers();
-  if (broadcast && S.conn && S.conn.open) S.conn.send({ t: 'marker', at: sec, by: S.myName });
+  if (broadcast && S.conn && S.conn.open) S.conn.send({ t: 'marker', at: sec, by: S.myName, label: sanitizeMarkerLabel(label) });
 }
 function renderMarkers() {
   const ul = $('marker-list');
@@ -573,16 +670,20 @@ function renderMarkers() {
     const li = document.createElement('li');
     const s = document.createElement('span'); s.className = 'mt'; s.textContent = fmtTime(m.sec);
     li.appendChild(s);
-    li.appendChild(document.createTextNode(` — marked by ${m.by}`));
+    li.appendChild(document.createTextNode(` — ${m.label ? m.label + ' ' : ''}(marked by ${m.by})`));
     ul.appendChild(li);
   }
 }
 function pressMarker() {
   if (!S.recording) return;
-  addMarker(markerOffsetSec(S.recStartedAt, performance.now()), S.myName, true);
+  const label = sanitizeMarkerLabel($('marker-label').value);
+  $('marker-label').value = '';
+  addMarker(markerOffsetSec(S.recStartedAt, performance.now()), S.myName, true, label);
 }
 $('btn-marker').addEventListener('click', pressMarker);
 document.addEventListener('keydown', e => {
+  // Typing an "m" in chat or in the label box must not drop a marker.
+  if (/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return;
   if ((e.key === 'm' || e.key === 'M') && $('screen-call').classList.contains('active') && S.recording) pressMarker();
 });
 
@@ -656,9 +757,10 @@ async function buildStudio() {
     const li = document.createElement('li');
     const s = document.createElement('span'); s.className = 'mt'; s.textContent = fmtTime(m.sec);
     li.appendChild(s);
-    li.appendChild(document.createTextNode(` — ${m.by}`));
+    li.appendChild(document.createTextNode(` — ${m.label ? m.label + ' ' : ''}(${m.by})`));
     nm.appendChild(li);
   }
+  renderVaultPanels();
   const list = $('track-list');
   list.innerHTML = '';
   for (const track of S.tracks) list.appendChild(await buildTrackCard(track));
@@ -679,6 +781,7 @@ async function buildTrackCard(track) {
       <label>Silence tightening <input type="range" class="cc-strength" min="0" max="100" value="50"> <span class="cc-strength-val">50%</span></label>
       <button class="btn small cc-run" style="flex:0 0 auto;">✨ Clean this track</button>
     </div>
+    <div class="quality-report cc-quality"></div>
     <p class="clean-result cc-result"></p>
     <div class="btn-row">
       <button class="btn small secondary cc-dl-orig">⬇ Original (${track.ext.toUpperCase()})</button>
@@ -704,6 +807,26 @@ async function buildTrackCard(track) {
     drawWave(wave, waveformPeaks(decoded.channels[0], 220));
     card.querySelector('.meta').textContent =
       `${track.note} Length: ${fmtTime(audioBuf.duration)} · ${(track.blob.size / 1024 / 1024).toFixed(2)} MB.`;
+    // Quality report: measured here, on this device, from the actual
+    // recorded samples of this track — not estimated, not uploaded.
+    const q = analyzeTrackQuality(decoded.channels[0], decoded.sampleRate, {});
+    const qEl = card.querySelector('.cc-quality');
+    const qh = document.createElement('h4'); qh.textContent = 'Quality report — measured from this recording';
+    qEl.appendChild(qh);
+    const qul = document.createElement('ul');
+    const clipLine = q.clippingCount > 0
+      ? `Clipping: ${q.clippingCount.toLocaleString()} sample${q.clippingCount === 1 ? '' : 's'} hit full scale — those moments were recorded too loud and will sound distorted. Next time, move a little back from the mic or lower its level.`
+      : 'Clipping: none — no sample hit full scale, so nothing was recorded too loud.';
+    const silLine = q.longestSilenceSec >= 0.5
+      ? `Longest silent / dropout span: ${q.longestSilenceSec.toFixed(1)}s, starting at ${fmtTime(q.longestSilenceStartSec)} — check there for a pause, a mute, or a dropped moment.`
+      : 'Longest silent / dropout span: under half a second — no long gaps found.';
+    for (const text of [clipLine, silLine, `Duration measured from the track itself: ${fmtTime(q.durationSec)}.`]) {
+      const li = document.createElement('li'); li.textContent = text; qul.appendChild(li);
+    }
+    qEl.appendChild(qul);
+    const qp = document.createElement('p'); qp.className = 'quality-note';
+    qp.textContent = 'Measured on this device from the recorded track itself. Silence can be a natural pause — this report flags what to check, it does not judge the conversation.';
+    qEl.appendChild(qp);
     ctx.close().catch(() => {});
   } catch (e) {
     result.textContent = 'This browser could not decode the recording for clean-up — the original download below still works perfectly.';
@@ -740,18 +863,16 @@ async function buildTrackCard(track) {
 }
 
 $('btn-download-notes').addEventListener('click', () => {
-  const lines = [
-    S.showTitle,
-    `Recorded with GuestMint — ${new Date().toLocaleString()}`,
-    `Host/guest: ${S.myName}${S.peerName ? ' + ' + S.peerName : ''}`,
-    '',
-    'Markers:',
-    ...(S.markers.length ? S.markers.map(m => `  ${fmtTime(m.sec)} — ${m.by}`) : ['  (none)']),
-    '',
-    'Reminder: each person’s main track was recorded on their own device.',
-    'The host also holds a lower-quality live backup of the guest’s voice.',
-  ];
-  download(new Blob([lines.join('\n')], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
+  // The show-notes .txt is a genuine download like the track downloads:
+  // same once-per-session Smartlink pattern as the WAV/track downloads.
+  smartlinkOnce();
+  const text = formatShowNotes({
+    title: S.showTitle,
+    when: new Date().toLocaleString(),
+    names: `${S.myName}${S.peerName ? ' + ' + S.peerName : ''}`,
+    markers: S.markers,
+  });
+  download(new Blob([text], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
 });
 $('btn-again').addEventListener('click', () => { location.href = location.pathname; });
 

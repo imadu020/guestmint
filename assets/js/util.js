@@ -57,6 +57,37 @@ export function markerOffsetSec(startMs, nowMs) {
   return Math.max(0, (nowMs - startMs) / 1000);
 }
 
+/* A marker's optional label: free text the host typed before pressing
+   M, capped so a pasted paragraph cannot bloat the show notes. */
+export function sanitizeMarkerLabel(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/* The show-notes text file exported after a session: the chapter
+   markers with their timestamps and optional labels, in recording
+   order. Pure string building so the exact format is unit-tested. */
+export function formatShowNotes({ title, when, names, markers }) {
+  const lines = [
+    String(title || 'GuestMint Session'),
+    `Recorded with GuestMint — ${when || ''}`,
+    `Host/guest: ${names || ''}`,
+    '',
+    'Chapter markers:',
+  ];
+  const sorted = [...(markers || [])].sort((a, b) => (a.sec || 0) - (b.sec || 0));
+  if (!sorted.length) lines.push('  (none)');
+  for (const m of sorted) {
+    const label = sanitizeMarkerLabel(m.label);
+    lines.push(`  ${fmtTime(m.sec)} — ${label ? `${label} ` : ''}(marked by ${m.by || 'Host'})`);
+  }
+  lines.push(
+    '',
+    'Reminder: each person’s main track was recorded on their own device.',
+    'The host also holds a lower-quality live backup of the guest’s voice.',
+  );
+  return lines.join('\n');
+}
+
 export function slugify(text, fallback = 'session') {
   const s = String(text || '')
     .toLowerCase()
