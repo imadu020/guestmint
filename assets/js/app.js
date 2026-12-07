@@ -4,6 +4,7 @@
    There is no GuestMint server: nothing is uploaded anywhere. */
 import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename } from './util.js';
 import { cleanTrack, encodeWav, waveformPeaks } from './dsp.js';
+import { loadSetup, saveSetup, clearSetup, hasSetup, loadHistory, addHistoryEntry, clearHistory } from './store.js';
 
 const Peer = window.Peer;
 const $ = id => document.getElementById(id);
@@ -39,17 +40,79 @@ function showScreen(name) {
 }
 function setErr(id, msg) { const el = $(id); if (el) el.textContent = msg || ''; }
 
+/* ---------------- Saved setup + history (this device only) ----------------
+   The host's session setup (name, episode title, device-check choices)
+   and a list of finished sessions live in this browser's localStorage.
+   Nothing is uploaded — GuestMint has no server to upload to. */
+
+const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+let savedSetup = loadSetup(store);
+let devicesRestored = false;   // saved camera/mic re-applied once per visit
+
+function persistSetup(patch) {
+  const next = saveSetup(store, patch);
+  if (next) savedSetup = next;
+}
+
+function renderSavedPanel() {
+  const history = loadHistory(store);
+  const setup = hasSetup(savedSetup);
+  $('saved-panel').classList.toggle('hidden', !setup && !history.length);
+  $('saved-setup-box').classList.toggle('hidden', !setup);
+  $('saved-history-box').classList.toggle('hidden', !history.length);
+  if (setup) {
+    const bits = [];
+    if (savedSetup.hostName) bits.push(`Host: ${savedSetup.hostName}`);
+    if (savedSetup.showTitle) bits.push(`Episode: ${savedSetup.showTitle}`);
+    if (savedSetup.audioOnly) bits.push('audio only (no camera)');
+    $('saved-setup-summary').textContent = bits.join(' · ');
+    // Pre-fill the lobby form too, so editing is one small change away.
+    if (savedSetup.hostName && !$('host-name').value) $('host-name').value = savedSetup.hostName;
+    if (savedSetup.showTitle && !$('show-title').value) $('show-title').value = savedSetup.showTitle;
+  }
+  const ul = $('history-list');
+  ul.innerHTML = '';
+  for (const h of history) {
+    const li = document.createElement('li');
+    const s = document.createElement('span'); s.className = 'mt';
+    s.textContent = new Date(h.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    li.appendChild(s);
+    const who = h.otherName ? ` with ${h.otherName}` : '';
+    li.appendChild(document.createTextNode(` — ${h.showTitle}${who} · ${fmtTime(h.durationSec)}`));
+    ul.appendChild(li);
+  }
+}
+
+$('btn-reopen').addEventListener('click', () => {
+  if (savedSetup.hostName) $('host-name').value = savedSetup.hostName;
+  if (savedSetup.showTitle) $('show-title').value = savedSetup.showTitle;
+  startHostSession();
+});
+$('btn-forget-setup').addEventListener('click', () => {
+  clearSetup(store);
+  savedSetup = loadSetup(store);
+  renderSavedPanel();
+});
+$('btn-clear-history').addEventListener('click', () => {
+  clearHistory(store);
+  renderSavedPanel();
+});
+renderSavedPanel();
+
 /* ---------------- Lobby ---------------- */
 
-$('btn-create').addEventListener('click', () => {
+function startHostSession() {
   const name = $('host-name').value.trim();
   if (!name) return setErr('create-error', 'Please enter your name — your guest will see it.');
   S.role = 'host';
   S.myName = name;
   S.showTitle = $('show-title').value.trim() || 'GuestMint Session';
   S.code = makeRoomCode();
+  // Remember the setup on this device so the next session is one click.
+  persistSetup({ hostName: S.myName, showTitle: S.showTitle });
   enterCheck();
-});
+}
+$('btn-create').addEventListener('click', startHostSession);
 
 $('btn-join').addEventListener('click', () => {
   const name = $('guest-name').value.trim();
@@ -98,6 +161,21 @@ async function startPreview() {
   $('check-novideo').classList.toggle('hidden', hasVideo);
   $('check-status').textContent = hasVideo ? 'Camera and mic are working.' : 'Audio only — no camera will be recorded.';
   await fillDeviceLists();
+  // First preview of the visit: if this device has a saved camera/mic
+  // choice and it differs from what just started, re-open with it.
+  if (!devicesRestored) {
+    devicesRestored = true;
+    const wantCam = S.audioOnly ? '' : savedSetup.camId;
+    const wantMic = savedSetup.micId;
+    const camOk = !wantCam || [...$('sel-cam').options].some(o => o.value === wantCam);
+    const micOk = !wantMic || [...$('sel-mic').options].some(o => o.value === wantMic);
+    if (camOk && wantCam) $('sel-cam').value = wantCam;
+    if (micOk && wantMic) $('sel-mic').value = wantMic;
+    if ((camOk && wantCam && wantCam !== camId) || (micOk && wantMic && wantMic !== micId)) {
+      startPreview();
+      return;
+    }
+  }
   startMeter();
 }
 
@@ -154,6 +232,8 @@ function stopMeter() {
 
 function enterCheck() {
   showScreen('check');
+  // Restore the device-check choices saved on this device (if any).
+  if (savedSetup.audioOnly) S.audioOnly = true;
   $('check-heading').textContent = S.role === 'host' ? 'Check your camera and mic' : `Joining ${formatRoomCode(S.code)} — check your camera and mic`;
   if (!navigator.mediaDevices || !window.isSecureContext) {
     setErr('check-error', 'This browser can’t open the camera/mic here. GuestMint needs a secure (https) page in a modern browser — Chrome on desktop works best.');
@@ -167,6 +247,8 @@ $('sel-mic').addEventListener('change', startPreview);
 $('btn-audio-only').addEventListener('click', () => { S.audioOnly = true; startPreview(); });
 $('btn-enter').addEventListener('click', () => {
   if (!S.localStream) return setErr('check-error', 'Still waiting for a working mic — see the message above.');
+  // Remember the device-check choices on this device for next time.
+  persistSetup({ camId: $('sel-cam').value || '', micId: $('sel-mic').value || '', audioOnly: S.audioOnly });
   stopMeter();
   enterCall();
 });
@@ -392,6 +474,16 @@ function finishLocalTrack() {
   $('rec-label').textContent = 'Recording stopped';
   $('btn-marker').disabled = true;
   if (wasRecording && S.localChunks.length) {
+    // A real session just finished: log it in this device's history
+    // (date, episode, the other person, and the length the on-screen
+    // recording timer actually reached).
+    addHistoryEntry(store, {
+      at: Date.now(),
+      showTitle: S.showTitle,
+      otherName: S.peerName,
+      role: S.role,
+      durationSec: (performance.now() - S.recStartedAt) / 1000,
+    });
     const mime = (S.localRec && S.localRec.mimeType) || 'video/webm';
     S.tracks.push({
       title: `${S.myName} — your track (${S.role})`,

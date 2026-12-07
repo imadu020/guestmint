@@ -8,6 +8,11 @@ import {
   detectSilenceSpans, planKeepRanges, cleanTrack, noiseGate,
   normalizeGain, applyGain, peakLevel, rmsLevel, encodeWav, waveformPeaks, dbToGain,
 } from '../assets/js/dsp.js';
+import {
+  emptySetup, sanitizeSetup, hasSetup, loadSetup, saveSetup, clearSetup,
+  sanitizeHistoryEntry, loadHistory, addHistoryEntry, clearHistory,
+  SETUP_KEY, HISTORY_KEY, HISTORY_LIMIT,
+} from '../assets/js/store.js';
 
 let pass = 0, fail = 0;
 function ok(cond, name) { if (cond) { pass++; } else { fail++; console.log('  FAIL:', name); } }
@@ -142,6 +147,88 @@ function concat(...parts) {
 
   const untouched = cleanTrack([tone(1, 0.3)], SR, { strength: 0.5 });
   ok(untouched.secondsSaved === 0, 'no silence -> nothing saved');
+}
+
+/* ---------- store: saved setup (localStorage persistence) ---------- */
+function fakeStorage() {
+  const m = new Map();
+  return {
+    getItem: k => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: k => m.delete(k),
+  };
+}
+{
+  const st = fakeStorage();
+  ok(JSON.stringify(loadSetup(st)) === JSON.stringify(emptySetup()), 'setup: empty storage -> empty setup');
+  ok(!hasSetup(loadSetup(st)), 'setup: empty setup hasSetup false');
+
+  const saved = saveSetup(st, { hostName: '  Ali  ', showTitle: 'The Morning Show — Ep 12', camId: 'cam-1', micId: 'mic-2', audioOnly: true });
+  ok(saved.hostName === 'Ali', 'setup: name trimmed on save');
+  ok(saved.showTitle === 'The Morning Show — Ep 12', 'setup: title saved');
+  ok(saved.camId === 'cam-1' && saved.micId === 'mic-2' && saved.audioOnly === true, 'setup: device-check choices saved');
+  ok(hasSetup(loadSetup(st)), 'setup: round-trip hasSetup true');
+  ok(loadSetup(st).micId === 'mic-2', 'setup: round-trip mic id');
+
+  // Patch merges: saving device choices must not wipe the names.
+  saveSetup(st, { audioOnly: false });
+  const merged = loadSetup(st);
+  ok(merged.hostName === 'Ali' && merged.audioOnly === false, 'setup: patch merges, keeps name');
+
+  // Sanitising: over-long strings capped to the lobby input limits.
+  const capped = sanitizeSetup({ hostName: 'x'.repeat(60), showTitle: 'y'.repeat(120) });
+  ok(capped.hostName.length === 40 && capped.showTitle.length === 80, 'setup: caps match input maxlengths');
+  ok(sanitizeSetup({ hostName: 42, audioOnly: 'yes' }).audioOnly === false, 'setup: non-bool audioOnly -> false');
+  ok(sanitizeSetup(null).hostName === '' && sanitizeSetup('junk').showTitle === '', 'setup: junk -> empty setup');
+
+  // Corrupt JSON in storage degrades to empty, never throws.
+  st.setItem(SETUP_KEY, '{not json');
+  ok(loadSetup(st).hostName === '', 'setup: corrupt JSON -> empty setup');
+
+  saveSetup(st, { hostName: 'Ali' });
+  ok(clearSetup(st) === true && !hasSetup(loadSetup(st)), 'setup: clear removes it');
+  ok(loadSetup(null).hostName === '' && saveSetup(null, { hostName: 'A' }) === null, 'setup: null storage tolerated');
+}
+
+/* ---------- store: session history ---------- */
+{
+  const st = fakeStorage();
+  ok(loadHistory(st).length === 0, 'history: empty storage -> empty list');
+
+  const e1 = { at: 1700000000000, showTitle: 'Ep 1', otherName: 'Sara', role: 'host', durationSec: 125 };
+  const list1 = addHistoryEntry(st, e1);
+  ok(list1.length === 1 && list1[0].otherName === 'Sara' && list1[0].durationSec === 125, 'history: entry stored with guest + duration');
+  ok(loadHistory(st).length === 1, 'history: persists to storage');
+
+  const list2 = addHistoryEntry(st, { at: 1700000100000, showTitle: 'Ep 2', otherName: 'Omar', role: 'guest', durationSec: 60 });
+  ok(list2.length === 2 && list2[0].showTitle === 'Ep 2', 'history: newest first');
+  ok(list2[0].role === 'guest' && list2[1].role === 'host', 'history: roles kept');
+
+  // Invalid entries (no real recording behind them) are refused.
+  ok(addHistoryEntry(st, { at: 1700000200000, showTitle: 'X', durationSec: 0 }).length === 2, 'history: zero duration refused');
+  ok(addHistoryEntry(st, { at: 0, showTitle: 'X', durationSec: 10 }).length === 2, 'history: missing date refused');
+  ok(addHistoryEntry(st, { at: 1700000200000, showTitle: 'X', durationSec: NaN }).length === 2, 'history: NaN duration refused');
+  ok(sanitizeHistoryEntry(null) === null && sanitizeHistoryEntry({}) === null, 'history: junk entry -> null');
+
+  // Missing title falls back to the app's own default session name.
+  ok(sanitizeHistoryEntry({ at: 5, durationSec: 3 }).showTitle === 'GuestMint Session', 'history: default title fallback');
+
+  // Cap: list never grows past HISTORY_LIMIT, oldest drop off.
+  const st2 = fakeStorage();
+  for (let i = 0; i < HISTORY_LIMIT + 5; i++) {
+    addHistoryEntry(st2, { at: 1700000000000 + i * 1000, showTitle: 'Ep ' + i, otherName: 'G', durationSec: 10 });
+  }
+  const capped = loadHistory(st2);
+  ok(capped.length === HISTORY_LIMIT, 'history: capped at limit');
+  ok(capped[0].showTitle === 'Ep ' + (HISTORY_LIMIT + 4), 'history: cap keeps newest');
+
+  // Corrupt storage degrades to an empty list.
+  st.setItem(HISTORY_KEY, '[{"at":"soon"}]');
+  ok(loadHistory(st).length === 0, 'history: invalid stored entries dropped');
+  st.setItem(HISTORY_KEY, '{oops');
+  ok(loadHistory(st).length === 0, 'history: corrupt JSON -> empty list');
+
+  ok(clearHistory(st) === true && loadHistory(st).length === 0, 'history: clear empties it');
 }
 
 console.log(`\nGuestMint tests: ${pass} passed, ${fail} failed`);

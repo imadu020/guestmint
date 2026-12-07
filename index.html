@@ -33,11 +33,11 @@ gtag('config', 'G-GS6G2HCK48');
   "operatingSystem": "Any (browser)",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.",
-  "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export"
+  "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, session setup and recording history saved on your own device"
 }
 </script>
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}, {"@type": "SoftwareApplication", "name": "GuestMint", "url": "https://guestmint.pages.dev/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (browser)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.", "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export"}]}
+{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}, {"@type": "SoftwareApplication", "name": "GuestMint", "url": "https://guestmint.pages.dev/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (browser)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Free remote podcast and interview recording studio. Host creates a room link, a guest joins from any browser, and each side records locally in high quality for separate-track downloads, with in-browser audio clean-up.", "featureList": "Remote interview recording, separate local tracks, room links and QR codes, live chat, timestamped markers, silence trimming, auto-level, noise gate, WAV export, session setup and recording history saved on your own device"}]}
 </script>
 </head>
 <body>
@@ -60,7 +60,7 @@ gtag('config', 'G-GS6G2HCK48');
   <section id="screen-lobby" class="screen active">
     <div class="hero">
       <h1>Record your guest like they're <span class="hl">in the room</span>.</h1>
-      <p class="lede">Send one link. Your guest joins from their browser — no app, no account. You each record on your own device, so both voices stay clear, then you download clean, separate tracks.</p>
+      <p class="lede">Send one link. Your guest joins from their browser — no app, no account. You each record on your own device, so both voices stay clear, then you download clean, separate tracks. <strong>Completely free</strong> — no sign-up, no uploads, no catch. Host often? Your setup and past sessions are remembered on this device, so your next session opens in one click.</p>
     </div>
 
     <div class="grid2">
@@ -89,6 +89,25 @@ gtag('config', 'G-GS6G2HCK48');
 
     <div class="notice">
       <p><strong>How the quality works:</strong> the call travels over the internet, but the <em>recording</em> doesn't. Each side records its own microphone locally, at full quality — a shaky connection can make the live call crackle, but it can never touch the recording.</p>
+    </div>
+
+    <div class="card saved-panel hidden" id="saved-panel">
+      <h3>Welcome back — your studio, as you left it</h3>
+      <p><strong>Saved on this device only.</strong> Your setup and session history live in this browser and are never uploaded anywhere — clearing them here removes them for good.</p>
+      <div id="saved-setup-box" class="hidden">
+        <p id="saved-setup-summary" style="color:var(--ink);"></p>
+        <div class="btn-row">
+          <button class="btn small" id="btn-reopen">Re-open this setup →</button>
+          <button class="btn small secondary" id="btn-forget-setup">Forget saved setup</button>
+        </div>
+      </div>
+      <div id="saved-history-box" class="hidden">
+        <h4 class="saved-subhead">Past sessions on this device</h4>
+        <ul class="markers" id="history-list"></ul>
+        <div class="btn-row">
+          <button class="btn small secondary" id="btn-clear-history">Clear history</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -197,6 +216,7 @@ gtag('config', 'G-GS6G2HCK48');
     <div class="card">
       <h3>Session notes</h3>
       <p id="notes-summary"></p>
+      <p style="color:var(--muted); font-size:0.92rem;">This session has been added to your history on this device — date, guest and length only, saved in this browser, never uploaded. You'll find it on the home page next time you visit.</p>
       <ul class="markers" id="notes-markers"></ul>
       <div class="btn-row">
         <button class="btn small secondary" id="btn-download-notes">Download notes (.txt)</button>

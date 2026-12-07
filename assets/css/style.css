@@ -134,6 +134,9 @@ input.code-input { text-transform: uppercase; letter-spacing: 0.22em; font-weigh
 .chat input:focus { outline: none; }
 .chat button { border: none; background: var(--brand); color: #fff; font-weight: 800; padding: 0 20px; cursor: pointer; border-radius: 0 0 12px 0; }
 
+.saved-panel { margin-top: 20px; }
+.saved-subhead { margin: 18px 0 4px; font-size: 1.02rem; }
+
 .markers { margin-top: 8px; }
 .markers li { margin-bottom: 4px; }
 .markers .mt { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--brand-dark); }

@@ -27,6 +27,13 @@ PhotoMint #AEEA00, and all earlier properties).
 - **Show tools.** Episode title + names flow into download file names;
   timestamped markers (button or `M` key) are collected from both sides and
   exported in a session-notes `.txt`.
+- **Saved on this device only.** The host's session setup (name, episode
+  title, device-check camera/mic choices incl. audio-only) persists in
+  browser localStorage (`assets/js/store.js`) so a returning host re-opens
+  a session in one click, and every finished recording appends to a local
+  history list (date, episode, other person's name, recorded length —
+  newest first, capped at 20). Nothing is uploaded; both lists can be
+  erased from the homepage panel, and the privacy page discloses them.
 
 ## Layout
 
@@ -49,9 +56,17 @@ No GA / Adsterra yet (added in the post-launch chain, like the other studios).
 
 ## Verification status (5 Dec 2026)
 
-- Unit tests: 52/52 (`npm test`) — room codes, marker/time maths, silence
+- Unit tests: 81/81 (`npm test`) — room codes, marker/time maths, silence
   detection + tightening on synthetic signals, gate/gain/WAV correctness,
-  full clean pipeline (dead air removed, peak lifted to −1 dB, no clipping).
+  full clean pipeline (dead air removed, peak lifted to −1 dB, no clipping),
+  plus the store suite: setup save/load/merge/caps/corrupt-JSON tolerance
+  and history add/order/cap/invalid-entry refusal. The saved-setup +
+  history panel was also verified headlessly (seeded localStorage →
+  panel renders, form pre-fills, Re-open reaches the device check, zero
+  page errors). The boot proof's "zero console errors" step currently
+  fails in the sandbox on external-resource tunnel errors
+  (ERR_TUNNEL_CONNECTION_FAILED) — confirmed identical on the pre-change
+  code, so it is the sandbox network, not the site.
 - Headless boot: lobby → device check with fake media renders with zero
   console errors (`tools/boot-proof.mjs`).
 - Signalling: a host room opens and a guest peer registers against a local
