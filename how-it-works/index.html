@@ -4,13 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>How GuestMint Works — Local Recording, Separate Tracks, No Uploads</title>
-<meta name="description" content="GuestMint connects two browsers directly for the call, but records each person locally on their own device. Here is exactly how it works, what the host's backup is, and what the honest limits are.">
+<meta name="description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
 <link rel="canonical" href="https://guestmint.pages.dev/how-it-works/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="How GuestMint Works — Local Recording, Separate Tracks, No Uploads">
-<meta property="og:description" content="GuestMint connects two browsers directly for the call, but records each person locally on their own device. Here is exactly how it works, what the host's backup is, and what the honest limits are.">
+<meta property="og:description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
 <meta property="og:url" content="https://guestmint.pages.dev/how-it-works/">
 <meta property="og:image" content="https://guestmint.pages.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="GuestMint — free remote podcast and interview recording studio">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How GuestMint Works — Local Recording, Separate Tracks, No Uploads">
+<meta name="twitter:description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
+<meta name="twitter:image" content="https://guestmint.pages.dev/assets/og.png">
+<meta name="theme-color" content="#00C853">
+<link rel="manifest" href="/manifest.webmanifest">
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-GS6G2HCK48"></script>
 <script>
 window.dataLayer = window.dataLayer || [];
@@ -29,7 +38,7 @@ gtag('config', 'G-GS6G2HCK48');
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/style.css">
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "How GuestMint Works \u2014 Local Recording, Separate Tracks, No Uploads", "description": "GuestMint connects two browsers directly for the call, but records each person locally on their own device. Here is exactly how it works, what the host's backup is, and what the honest limits are.", "url": "https://guestmint.pages.dev/how-it-works/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "How GuestMint Works", "item": "https://guestmint.pages.dev/how-it-works/"}]}]}
+{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "How GuestMint Works \u2014 Local Recording, Separate Tracks, No Uploads", "description": "How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.", "url": "https://guestmint.pages.dev/how-it-works/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "How GuestMint Works", "item": "https://guestmint.pages.dev/how-it-works/"}]}]}
 </script>
 </head>
 <body>
@@ -56,7 +65,7 @@ gtag('config', 'G-GS6G2HCK48');
   <ol class="steps">
     <li><strong>The host creates a room.</strong> GuestMint makes a short room code (like ABC-234) and a shareable link with a QR code. There is no account and no server holding the room — the host's open browser tab <em>is</em> the room.</li>
     <li><strong>The guest joins from the link.</strong> They type their name, check their camera and mic, and connect. The two browsers talk directly to each other (WebRTC, via a connection broker that only introduces them — like a phone exchange that connects the call and then steps away).</li>
-    <li><strong>The host presses Record — and both devices record themselves.</strong> The guest's voice is captured by the guest's own microphone, on the guest's own device, at full quality. A bad connection can make the live conversation stutter; it cannot touch either recording.</li>
+    <li><strong>The host presses Record — and both devices record themselves.</strong> The guest's voice is captured by the guest's own microphone, on the guest's own device, at the best quality their browser offers. A bad connection can make the live conversation stutter; it cannot touch either recording.</li>
     <li><strong>Everyone downloads their own track.</strong> When the session ends, each person downloads their recording from their own browser. The guest then sends their file to the host (WhatsApp, email, Drive — whatever they already use). Nothing passes through GuestMint, because GuestMint has no server to pass through.</li>
   </ol>
 
@@ -70,7 +79,7 @@ gtag('config', 'G-GS6G2HCK48');
   <ul>
     <li><strong>Best on Chrome desktop.</strong> Other modern browsers mostly work; Safari's recording support is the shakiest.</li>
     <li><strong>The host's tab is the room.</strong> If the host closes their tab, the room closes. Keep it open for the whole session.</li>
-    <li><strong>Recordings live in the browser until downloaded.</strong> Close the tab without downloading and the track is gone — that is the privacy design, and the studio screen warns you clearly.</li>
+    <li><strong>Finished recordings live in this browser's recording vault</strong> (on your own device) until you download or delete them — closing the tab no longer loses a finished track. But a take that is still recording when a tab closes or crashes is gone: those pieces never became a finished track. Download your tracks when you finish.</li>
     <li><strong>Long sessions need room.</strong> Recordings are held in your device's memory/storage while you record; very long sessions on low-end phones can run out. For a long interview, a laptop is the safer seat.</li>
     <li><strong>One guest per room.</strong> GuestMint is built for two-person conversations — a host and one guest.</li>
   </ul>

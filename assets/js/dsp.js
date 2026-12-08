@@ -239,6 +239,35 @@ export function cleanTrack(channels, sampleRate, opts = {}) {
   return { channels: chans, secondsSaved: Math.max(0, durationSec - newDuration), ranges };
 }
 
+/* Mix several decoded tracks into one mono track — the studio's
+   "quick mix" for a first-time user who just wants one file. Each
+   track is averaged to mono and summed sample-by-sample from its own
+   start (callers decode every track with one AudioContext, so sample
+   rates match). If the sum would exceed the target peak it is gained
+   down and soft-limited, never hard-clipped. Pure maths, unit-tested. */
+export function mixDown(tracks, opts = {}) {
+  const sampleRate = tracks.length ? tracks[0].sampleRate : 0;
+  let len = 0;
+  for (const t of tracks) {
+    if (t.channels && t.channels[0]) len = Math.max(len, t.channels[0].length);
+  }
+  const mono = new Float32Array(len);
+  for (const t of tracks) {
+    if (!t.channels || !t.channels.length) continue;
+    const n = t.channels.length;
+    const L = t.channels[0].length;
+    for (let i = 0; i < L; i++) {
+      let s = 0;
+      for (let c = 0; c < n; c++) s += t.channels[c][i];
+      mono[i] += s / n;
+    }
+  }
+  const peak = peakLevel(mono);
+  const target = dbToGain(opts.targetDb ?? -1);
+  const channels = [peak > target ? softLimit(applyGain(mono, target / peak)) : mono];
+  return { channels, sampleRate };
+}
+
 /* Standard 16-bit PCM WAV encoder (interleaved). */
 export function encodeWav(channels, sampleRate) {
   const numCh = channels.length;

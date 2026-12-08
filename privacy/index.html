@@ -4,13 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Privacy — GuestMint Has No Server, So There Is Nothing to Leak</title>
-<meta name="description" content="GuestMint's privacy is architectural: there is no server, no account and no upload. Calls connect browser-to-browser and recordings never leave your device until you download them yourself.">
+<meta name="description" content="GuestMint's privacy is architectural: no server, no account, no uploads. Recordings never leave your device until you download them. Honestly listed here.">
 <link rel="canonical" href="https://guestmint.pages.dev/privacy/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Privacy — GuestMint Has No Server, So There Is Nothing to Leak">
-<meta property="og:description" content="GuestMint's privacy is architectural: there is no server, no account and no upload. Calls connect browser-to-browser and recordings never leave your device until you download them yourself.">
+<meta property="og:description" content="GuestMint's privacy is architectural: no server, no account, no uploads. Recordings never leave your device until you download them. Honestly listed here.">
 <meta property="og:url" content="https://guestmint.pages.dev/privacy/">
 <meta property="og:image" content="https://guestmint.pages.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="GuestMint — free remote podcast and interview recording studio">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Privacy — GuestMint Has No Server, So There Is Nothing to Leak">
+<meta name="twitter:description" content="GuestMint's privacy is architectural: no server, no account, no uploads. Recordings never leave your device until you download them. Honestly listed here.">
+<meta name="twitter:image" content="https://guestmint.pages.dev/assets/og.png">
+<meta name="theme-color" content="#00C853">
+<link rel="manifest" href="/manifest.webmanifest">
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-GS6G2HCK48"></script>
 <script>
 window.dataLayer = window.dataLayer || [];
@@ -29,7 +38,7 @@ gtag('config', 'G-GS6G2HCK48');
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/style.css">
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "Privacy \u2014 GuestMint Has No Server, So There Is Nothing to Leak", "description": "GuestMint's privacy is architectural: there is no server, no account and no upload. Calls connect browser-to-browser and recordings never leave your device until you download them yourself.", "url": "https://guestmint.pages.dev/privacy/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Privacy", "item": "https://guestmint.pages.dev/privacy/"}]}]}
+{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "Privacy \u2014 GuestMint Has No Server, So There Is Nothing to Leak", "description": "GuestMint's privacy is architectural: no server, no account, no uploads. Recordings never leave your device until you download them. Honestly listed here.", "url": "https://guestmint.pages.dev/privacy/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Privacy", "item": "https://guestmint.pages.dev/privacy/"}]}]}
 </script>
 </head>
 <body>
@@ -60,20 +69,29 @@ gtag('config', 'G-GS6G2HCK48');
     <li><strong>Chat messages and markers</strong> travel only between the two browsers in the room, and are gone when the room closes.</li>
   </ul>
 
-  <h2>The two third parties involved in connecting a call</h2>
+  <h2>The third parties involved in connecting a call</h2>
   <ul>
     <li><strong>A connection broker</strong> (PeerJS's free public cloud) introduces the two browsers so they can find each other — like a telephone exchange. It sees connection metadata (that two browsers asked to connect), never your audio, video, recordings or files.</li>
     <li><strong>STUN servers</strong> (Google's public ones) help the browsers find a path through home routers. They see network addresses, not content.</li>
     <li><strong>Cloudflare Pages</strong> serves this website's files, like any web host. It serves pages; it does not receive recordings.</li>
   </ul>
 
+  <h2>The third parties behind the website itself</h2>
+  <p>Your <strong>recordings</strong> never touch any of these — but a normal visit to this website does, and you deserve the full list:</p>
+  <ul>
+    <li><strong>Google Analytics</strong> runs on every page (including this one) and tells us roughly how many people visit, which pages they open and what country they are in. It is analytics about <em>page visits</em>: it has no access to your calls, recordings, chat or markers, which never leave the two browsers in the room.</li>
+    <li><strong>Adsterra</strong> serves the ads that keep GuestMint free. Its ad scripts load from Adsterra's own domains, and ad partners may use cookies to show and measure ads. No ad code runs inside the call screen, near the recording controls.</li>
+    <li><strong>Google Fonts</strong> supplies the typeface these pages are set in, so your browser makes one request to Google's font servers when a page loads.</li>
+    <li><strong>A sponsor link on downloads:</strong> to keep GuestMint free, the first time you download a recording or the show notes in a browsing session, a sponsor's page (the same link labelled "Sponsored" in the footer) may also open in a new tab. Your download always starts normally — it is never blocked, delayed or replaced.</li>
+  </ul>
+
   <h2>What GuestMint stores about you</h2>
-  <p>Nothing on any server — there are no accounts, no sign-ups, no analytics on your recordings, and no database of ours. Things are saved <strong>in your own browser, on your own device only</strong>:</p>
+  <p>Nothing about your recordings exists on any server — there are no accounts, no sign-ups, and no database of ours. (Page-visit analytics, listed above, are the one exception, and they never see a recording.) Things are saved <strong>in your own browser, on your own device only</strong>:</p>
   <ul>
     <li><strong>Your session setup and history</strong> (in localStorage), so a returning host can re-open a session in one click: your name, episode title, your camera/microphone choices from the device check, and a short history of finished sessions (date, episode title, the other person's name, and how long the recording ran). Erase them any time with the "Forget saved setup" and "Clear history" buttons on the home page.</li>
     <li><strong>Your finished recordings, in the recording vault</strong> (in your browser's IndexedDB): when a recording is stopped and assembled, that finished track is also kept in this browser — listed in the "Recordings on this device" panel on the home page and the post-session screen — until <em>you</em> download it or delete it there. It is never uploaded, never sent to GuestMint or anyone else, and it holds finished tracks only (up to the 10 most recent). Deleting a track in the panel removes it for good, and clearing this site's data in your browser removes the whole vault.</li>
   </ul>
-  <p>Your name and episode title also appear in the file names of the downloads you save. This site shows ads served by Adsterra; ad partners may use cookies to show and measure ads.</p>
+  <p>Your name and episode title also appear in the file names of the downloads you save. The ads and analytics on this site are covered in the section above.</p>
 
   <h2>The flip side, honestly</h2>
   <p>Because no recording is stored on any server, GuestMint also cannot recover one for you from anywhere else. The vault keeps a <em>finished</em> track safe on your own device until you download or delete it — but it cannot bring back a recording from a tab that closed or crashed mid-take, because those pieces never became a finished track. The same design that makes your recording private makes it yours to keep safe: download your tracks, and keep the downloaded files backed up like any recording that matters.</p>

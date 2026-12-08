@@ -52,11 +52,17 @@ Key file `2d728c090981ab734f9ceefce0028029.txt` in the repo root
 (key: `2d728c090981ab734f9ceefce0028029`). Resubmit the sitemap URLs at
 Pages go-live, per the fleet pattern.
 
-No GA / Adsterra yet (added in the post-launch chain, like the other studios).
+GA (G-GS6G2HCK48) and Adsterra (site 6255153) are live; the privacy page
+discloses both, plus Google Fonts and the once-per-session Smartlink that
+may open on a genuine download. The site is installable (web app
+manifest, theme colour #00C853). The 8 Dec 2026 masterpiece pass
+(REVIEW_8DEC.md) added the studio Quick Mix (pure `mixDown` in dsp.js),
+the copy-invite-message button, the device-check headphone tip, CLS
+reserves on all ad slots, and 44px touch discipline.
 
 ## Verification status (5 Dec 2026)
 
-- Unit tests: 81/81 (`npm test`) — room codes, marker/time maths, silence
+- Unit tests: 136/136 (`npm test`, as of the 8 Dec 2026 pass) — room codes, marker/time maths, silence
   detection + tightening on synthetic signals, gate/gain/WAV correctness,
   full clean pipeline (dead air removed, peak lifted to −1 dB, no clipping),
   plus the store suite: setup save/load/merge/caps/corrupt-JSON tolerance

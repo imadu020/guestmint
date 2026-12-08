@@ -3,7 +3,7 @@
    sides, chat, markers, and the post-session clean-up studio.
    There is no GuestMint server: nothing is uploaded anywhere. */
 import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename, formatShowNotes, sanitizeMarkerLabel } from './util.js';
-import { cleanTrack, encodeWav, waveformPeaks, analyzeTrackQuality } from './dsp.js';
+import { cleanTrack, encodeWav, waveformPeaks, analyzeTrackQuality, mixDown } from './dsp.js';
 import { loadSetup, saveSetup, clearSetup, hasSetup, loadHistory, addHistoryEntry, clearHistory } from './store.js';
 import { wireAudioChain, wireMeterOnly } from './live.js';
 import { createIndexedDbBackend, createMemoryBackend, saveToVault, listVault, deleteFromVault } from './vault.js';
@@ -107,7 +107,9 @@ renderSavedPanel();
    Finished tracks are also kept in this browser's IndexedDB until the
    user downloads or deletes them. Fallback: an in-memory store for
    this page view only, if IndexedDB is unavailable. */
-const vaultBackend = createIndexedDbBackend() || createMemoryBackend();
+const idbVaultBackend = createIndexedDbBackend();
+const vaultPersistent = !!idbVaultBackend;
+const vaultBackend = idbVaultBackend || createMemoryBackend();
 
 async function renderVaultPanels() {
   const items = await listVault(vaultBackend);
@@ -116,6 +118,18 @@ async function renderVaultPanels() {
     const list = $('vault-list-' + suffix);
     if (!panel || !list) continue;
     panel.classList.toggle('hidden', !items.length);
+    // If IndexedDB was unavailable the vault is memory-only: say so in
+    // the panel instead of promising tracks are "kept in this browser".
+    let note = panel.querySelector('.vault-fallback-note');
+    if (!vaultPersistent && items.length) {
+      if (!note) {
+        note = document.createElement('p');
+        note.className = 'vault-fallback-note';
+        note.style.cssText = 'color:var(--danger); font-weight:700;';
+        panel.insertBefore(note, list);
+      }
+      note.textContent = 'Note: this browser refused persistent storage, so these tracks are kept for this page view only — download them now.';
+    } else if (note) { note.remove(); }
     list.innerHTML = '';
     for (const item of items) {
       const li = document.createElement('li');
@@ -371,16 +385,18 @@ function enterCall() {
       window.QRCode.toCanvas(canvas, link, { width: 168, margin: 1 }, err => { if (!err) $('qr-box').appendChild(canvas); });
     } catch (e) { /* QR is a bonus; the link and code are the essentials */ }
     $('btn-record').textContent = '● Start recording';
-    $('rec-note').textContent = 'When you press Record, both sides start recording locally at full quality — your guest records on their own device too. You also keep a lower-quality live backup of your guest’s voice here, just in case.';
+    $('rec-note').textContent = 'When you press Record, both sides start recording locally — each device records its own microphone directly, at the best quality the browser offers. You also keep a lower-quality live backup of your guest’s voice here, just in case.';
     connectAsHost();
   } else {
     $('call-heading').textContent = `Room ${formatRoomCode(S.code)}`;
     $('call-sub').textContent = 'You are the guest. Connecting you to your host…';
     $('btn-record').textContent = 'Host controls recording';
-    $('rec-note').textContent = 'The host controls recording. Your voice and video are recorded on THIS device at full quality — at the end you’ll download your track here and send it to your host. Nothing is uploaded.';
+    $('rec-note').textContent = 'The host controls recording. Your voice and video are recorded on THIS device, directly from your mic and camera — at the end you’ll download your track here and send it to your host. Nothing is uploaded.';
     connectAsGuest();
   }
-  $('btn-stop').classList.remove('hidden');
+  // "Stop & finish" stays hidden until a recording actually starts (or
+  // tracks exist): shown from page-open it invited a first-time user to
+  // end a call that had never recorded anything.
 }
 
 function wireConn(conn) {
@@ -495,6 +511,13 @@ $('btn-copy-link').addEventListener('click', async () => {
   catch (e) { $('copy-msg').textContent = 'Copy failed — long-press / right-click the link to copy it.'; }
 });
 
+$('btn-copy-invite').addEventListener('click', async () => {
+  const link = $('share-link').textContent;
+  const msg = `Hi! I'd like to record a conversation with you on GuestMint — it's free and there's nothing to install or sign up for.\n\nOpen this link in Chrome on your computer: ${link}\nIf it asks for a room code, it's ${formatRoomCode(S.code)}.\n\nWe each record on our own device, so both voices stay clear. See you there!`;
+  try { await navigator.clipboard.writeText(msg); $('copy-msg').textContent = 'Invite message copied — paste it into WhatsApp, email, anywhere.'; }
+  catch (e) { $('copy-msg').textContent = 'Copy failed — copy the link above and send it with your own message.'; }
+});
+
 /* ---------------- Recording ---------------- */
 
 function pickMime() {
@@ -514,6 +537,7 @@ function startLocalRecording() {
   S.localRec.onstop = finishLocalTrack;
   S.localRec.start(1000);
   S.recording = true;
+  $('btn-stop').classList.remove('hidden');
   S.recStartedAt = performance.now();
   $('rec-dot').classList.add('on');
   $('rec-label').textContent = 'Recording — on this device';
@@ -585,7 +609,7 @@ function finishLocalTrack() {
       person: S.myName, roleName: S.role,
       blob: new Blob(S.localChunks, { type: mime }),
       ext: mime.includes('mp4') ? 'mp4' : 'webm',
-      note: 'Recorded locally on this device at full quality — this is the main track.',
+      note: 'Recorded locally on this device, straight from the microphone — this is the main track.',
     };
     S.tracks.push(myTrack);
     vaultSave(myTrack);
@@ -764,6 +788,53 @@ async function buildStudio() {
   const list = $('track-list');
   list.innerHTML = '';
   for (const track of S.tracks) list.appendChild(await buildTrackCard(track));
+  if (S.tracks.length >= 2) list.appendChild(buildMixCard());
+}
+
+/* Quick mix: one combined WAV from the tracks held on THIS device
+   (for the host: their own track + the guest backup). Labelled
+   honestly — the backup follows the live connection and the tracks
+   are lined up from their starts; the separate tracks above are the
+   quality masters. */
+function buildMixCard() {
+  const card = document.createElement('div');
+  card.className = 'track';
+  card.innerHTML = `
+    <h3>Quick mix — one file with both voices</h3>
+    <div class="meta">Just want one file to listen to or share? This mixes the tracks on this device into a single mono WAV. Honest limits: your guest's side here is the live backup, so it follows the connection quality, and the tracks are lined up from their starts. For the real edit, use the separate tracks above — they are the quality masters.</div>
+    <p class="clean-result"></p>
+    <div class="btn-row">
+      <button class="btn small mix-run" style="flex:0 0 auto;">🎚 Mix both tracks (WAV)</button>
+    </div>`;
+  const result = card.querySelector('.clean-result');
+  card.querySelector('.mix-run').addEventListener('click', async () => {
+    const btn = card.querySelector('.mix-run');
+    btn.disabled = true;
+    result.textContent = 'Mixing…';
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const decodedTracks = [];
+      for (const track of S.tracks) {
+        const buf = await track.blob.arrayBuffer();
+        const audioBuf = await ctx.decodeAudioData(buf);
+        decodedTracks.push({
+          sampleRate: audioBuf.sampleRate,
+          channels: Array.from({ length: audioBuf.numberOfChannels }, (_, c) => audioBuf.getChannelData(c).slice()),
+        });
+      }
+      ctx.close().catch(() => {});
+      const out = mixDown(decodedTracks);
+      const blob = new Blob([encodeWav(out.channels, out.sampleRate)], { type: 'audio/wav' });
+      smartlinkOnce();
+      download(blob, trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'mix', ext: 'wav' }));
+      result.textContent = `Mixed: ${fmtTime(out.channels[0].length / out.sampleRate)} — downloaded as one WAV.`;
+    } catch (e) {
+      result.textContent = 'This browser could not decode a track for mixing — the separate downloads above still work.';
+    }
+    btn.disabled = false;
+  });
+  return card;
 }
 
 async function buildTrackCard(track) {

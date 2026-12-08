@@ -306,6 +306,11 @@ footer.site a { color: #fff; font-weight: 600; text-decoration: none; }
 .sister-go{margin-left:auto;font-weight:700;white-space:nowrap;color:var(--brand-dark)}
 
 .ad-slot{margin:22px auto;text-align:center}
+/* CLS reserves: each slot holds the height its filled ad (label incl.)
+   will occupy, so a loading ad never shoves the page. */
+.ad-slot[data-slot="page-top"]{min-height:118px}
+.ad-slot[data-slot="page-bottom"]{min-height:278px}
+.ad-slot[data-slot="studio"]{min-height:278px}
 .ad-label{display:none;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#666;text-align:center;margin-bottom:6px}
 .ad-slot.filled .ad-label{display:block}
 @media (max-width:760px){.ad-slot.leader-slot{display:none}}
@@ -328,4 +333,20 @@ html{scroll-padding-top:84px}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
+  html{scroll-behavior:auto}
 }
+
+/* Masterpiece pass (8 Dec): one motion system + 44px touch discipline.
+   --ease is the single easing family; screen changes fade/rise once on
+   activation; every interactive control reaches a 44px hit area. */
+:root{--ease:cubic-bezier(.2,.7,.2,1)}
+@keyframes gm-screen-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.screen.active{animation:gm-screen-in .28s var(--ease)}
+.btn{transition:background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease)}
+.sister-card{transition:border-color .18s var(--ease)}
+.btn.small{min-height:44px}
+header.site nav a{padding:11px 0}
+.clean-controls label{min-height:44px}
+.clean-controls input[type="checkbox"]{width:20px;height:20px;accent-color:var(--brand);flex:none}
+.chat:focus-within{border-color:var(--brand)}
+.chat input:focus{background:var(--tint-1)}

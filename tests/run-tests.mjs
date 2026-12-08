@@ -16,7 +16,7 @@ import {
 import {
   levelFromBytes, levelToDb, gateTargetGain, smoothGain, wireAudioChain, wireMeterOnly,
 } from '../assets/js/live.js';
-import { analyzeTrackQuality } from '../assets/js/dsp.js';
+import { analyzeTrackQuality, mixDown } from '../assets/js/dsp.js';
 import { sanitizeMarkerLabel, formatShowNotes } from '../assets/js/util.js';
 import {
   sanitizeVaultRecord, saveToVault, listVault, deleteFromVault,
@@ -366,6 +366,36 @@ function stubCtx() {
   ok(capped.length === VAULT_LIMIT && capped[0].title === 'T' + (VAULT_LIMIT + 2), 'vault: capped at limit, newest kept');
 
   ok((await listVault(null)).length === 0 && (await saveToVault(null, { blob: blobA })) === null, 'vault: missing backend degrades quietly');
+}
+
+/* ---------- dsp: mixDown (quick mix) ---------- */
+{
+  const SR = 44100;
+  const a = new Float32Array(SR).fill(0.2);            // 1s @ 0.2
+  const b = new Float32Array(SR * 2).fill(0.1);        // 2s @ 0.1
+  const mix = mixDown([
+    { channels: [a], sampleRate: SR },
+    { channels: [b], sampleRate: SR },
+  ]);
+  ok(mix.sampleRate === SR, 'mix: sample rate carried through');
+  ok(mix.channels.length === 1 && mix.channels[0].length === SR * 2, 'mix: length = longest track');
+  near(mix.channels[0][0], 0.3, 1e-6, 'mix: overlapping samples sum');
+  near(mix.channels[0][SR + 10], 0.1, 1e-6, 'mix: tail is the longer track alone');
+
+  // Stereo track is averaged to mono before summing.
+  const st = mixDown([{ channels: [new Float32Array(4).fill(0.4), new Float32Array(4).fill(0.2)], sampleRate: SR }]);
+  near(st.channels[0][0], 0.3, 1e-6, 'mix: stereo averaged to mono');
+
+  // A sum that would clip is gained down to the −1 dB target, never over.
+  const hot = mixDown([
+    { channels: [new Float32Array(8).fill(0.9)], sampleRate: SR },
+    { channels: [new Float32Array(8).fill(0.9)], sampleRate: SR },
+  ]);
+  ok(peakLevel(hot.channels[0]) <= dbToGain(-1) + 1e-6, 'mix: hot sum limited to target peak');
+  ok(hot.channels[0][0] > 0.8, 'mix: limiting is gentle, signal stays loud');
+
+  const empty = mixDown([]);
+  ok(empty.channels[0].length === 0 && empty.sampleRate === 0, 'mix: no tracks -> empty mix');
 }
 
 console.log(`\nGuestMint tests: ${pass} passed, ${fail} failed`);
