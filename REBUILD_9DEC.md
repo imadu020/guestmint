@@ -209,4 +209,13 @@ A separate worker walked the finished build as a stranger (report:
 
 ## 10. Ship record
 
-PENDING — commit hash and live verification recorded at ship time.
+- Commit **626ed5f** on `main` (23 files, +3,087/−257), pushed to
+  github.com/imadu020/guestmint and verified with `ls-remote`
+  (626ed5fea6cb6efb8974892966676f78cbdaed29).
+- Live verification at https://guestmint.pages.dev: the new guide
+  page `/record-podcast-online-free/` serves the new build, and the
+  live sitemap lists all 13 URLs with lastmod 2026-12-09 — the new
+  deployment is the one being served. (The text-fetch snapshot of
+  the homepage itself lagged the deploy by a few minutes; the new
+  pages and sitemap, which do not exist in the old build, were
+  already live.)
