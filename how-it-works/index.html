@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>How GuestMint Works — Local Recording, Separate Tracks, No Uploads</title>
-<meta name="description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
+<meta name="description" content="How GuestMint works: up to six browsers connect directly, each person records locally on their own device as a separate track — plus the host's backups, the session package and honest limits.">
 <link rel="canonical" href="https://guestmint.pages.dev/how-it-works/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="How GuestMint Works — Local Recording, Separate Tracks, No Uploads">
-<meta property="og:description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
+<meta property="og:description" content="How GuestMint works: up to six browsers connect directly, each person records locally on their own device as a separate track — plus the host's backups, the session package and honest limits.">
 <meta property="og:url" content="https://guestmint.pages.dev/how-it-works/">
 <meta property="og:image" content="https://guestmint.pages.dev/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -16,7 +16,7 @@
 <meta property="og:image:alt" content="GuestMint — free remote podcast and interview recording studio">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="How GuestMint Works — Local Recording, Separate Tracks, No Uploads">
-<meta name="twitter:description" content="How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.">
+<meta name="twitter:description" content="How GuestMint works: up to six browsers connect directly, each person records locally on their own device as a separate track — plus the host's backups, the session package and honest limits.">
 <meta name="twitter:image" content="https://guestmint.pages.dev/assets/og.png">
 <meta name="theme-color" content="#00C853">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -38,7 +38,7 @@ gtag('config', 'G-GS6G2HCK48');
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/style.css">
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "How GuestMint Works \u2014 Local Recording, Separate Tracks, No Uploads", "description": "How GuestMint works: the call connects two browsers directly, but each person records locally on their own device — the host's backup and honest limits.", "url": "https://guestmint.pages.dev/how-it-works/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "How GuestMint Works", "item": "https://guestmint.pages.dev/how-it-works/"}]}]}
+{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "How GuestMint Works \u2014 Local Recording, Separate Tracks, No Uploads", "description": "How GuestMint works: up to six browsers connect directly, each person records locally on their own device as a separate track — plus the host's backups, the session package and honest limits.", "url": "https://guestmint.pages.dev/how-it-works/", "isPartOf": {"@type": "WebSite", "name": "GuestMint", "url": "https://guestmint.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "GuestMint", "item": "https://guestmint.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "How GuestMint Works", "item": "https://guestmint.pages.dev/how-it-works/"}]}]}
 </script>
 </head>
 <body>
@@ -59,18 +59,18 @@ gtag('config', 'G-GS6G2HCK48');
 <main class="wrap">
 <section class="prose">
   <h1>How GuestMint works</h1>
-  <p>Most recording tools send your guest's voice across the internet and record <em>that</em> — so a weak connection means a crackly recording. GuestMint flips it around: the call travels over the internet, but the recording never does.</p>
+  <p>Most recording tools send your guests' voices across the internet and record <em>that</em> — so a weak connection means a crackly recording. GuestMint flips it around: the call travels over the internet, but the recording never does.</p>
 
   <h2>The four steps</h2>
   <ol class="steps">
-    <li><strong>The host creates a room.</strong> GuestMint makes a short room code (like ABC-234) and a shareable link with a QR code. There is no account and no server holding the room — the host's open browser tab <em>is</em> the room.</li>
-    <li><strong>The guest joins from the link.</strong> They type their name, check their camera and mic, and connect. The two browsers talk directly to each other (WebRTC, via a connection broker that only introduces them — like a phone exchange that connects the call and then steps away).</li>
-    <li><strong>The host presses Record — and both devices record themselves.</strong> The guest's voice is captured by the guest's own microphone, on the guest's own device, at the best quality their browser offers. A bad connection can make the live conversation stutter; it cannot touch either recording.</li>
-    <li><strong>Everyone downloads their own track.</strong> When the session ends, each person downloads their recording from their own browser. The guest then sends their file to the host (WhatsApp, email, Drive — whatever they already use). Nothing passes through GuestMint, because GuestMint has no server to pass through.</li>
+    <li><strong>The host creates a room.</strong> GuestMint makes a short room code (like ABC-234) and a shareable link with a QR code. There is no account and no server holding the room — the host's open browser tab <em>is</em> the room. A room holds up to six people: the host and five guests.</li>
+    <li><strong>Guests join from the link.</strong> Each guest types their name, checks their camera and mic, and connects — no account, no install. Every browser in the room talks directly to every other (WebRTC, via a connection broker that only introduces them — like a phone exchange that connects the call and then steps away). Chat and markers travel through the host's browser, which passes them to everyone. Voices and video are never relayed onward or uploaded anywhere: each browser sends its own stream directly to the other browsers in the room, and that is also how the host's browser receives each guest's stream for the live backup.</li>
+    <li><strong>The host presses Record — and every device records itself.</strong> Each person's voice is captured by their own microphone, on their own device, at the best quality their browser offers. A bad connection can make the live conversation stutter; it cannot touch any recording.</li>
+    <li><strong>Everyone downloads their own track.</strong> When the session ends, each person downloads their recording from their own browser, and guests send their file to the host (WhatsApp, email, Drive — whatever they already use). The host can also download the <strong>whole session as one package</strong>: a single ZIP with every track held on the host's device, the mix, the show notes and the chat log — and that package can be opened again in GuestMint later to review or re-export. Nothing passes through GuestMint, because GuestMint has no server to pass through.</li>
   </ol>
 
   <h2>About the host's backup</h2>
-  <p>Guests sometimes forget to send their file. So while recording, the host's browser <em>also</em> quietly records the guest's incoming live stream as a backup. That backup follows the live connection quality — it is a safety net, clearly labelled as one, never a replacement for the guest's own track.</p>
+  <p>Guests sometimes forget to send their file. So while recording, the host's browser <em>also</em> quietly records each guest's incoming live stream as a backup — one per guest. A backup follows the live connection quality — it is a safety net, clearly labelled as one, never a replacement for the guest's own track.</p>
 
   <h2>The clean-up studio</h2>
   <p>After the session, each track can be cleaned right in the browser: long silences are tightened or trimmed, volume is levelled, and an optional noise gate hushes steady background hiss. The cleaned track downloads as a WAV file, ready for any editor. All of it happens on your device.</p>
@@ -81,7 +81,8 @@ gtag('config', 'G-GS6G2HCK48');
     <li><strong>The host's tab is the room.</strong> If the host closes their tab, the room closes. Keep it open for the whole session.</li>
     <li><strong>Finished recordings live in this browser's recording vault</strong> (on your own device) until you download or delete them — closing the tab no longer loses a finished track. But a take that is still recording when a tab closes or crashes is gone: those pieces never became a finished track. Download your tracks when you finish.</li>
     <li><strong>Long sessions need room.</strong> Recordings are held in your device's memory/storage while you record; very long sessions on low-end phones can run out. For a long interview, a laptop is the safer seat.</li>
-    <li><strong>One guest per room.</strong> GuestMint is built for two-person conversations — a host and one guest.</li>
+    <li><strong>Six people per room, and that is the real cap.</strong> A host and five guests, each on their own device. A seventh person is told the room is full. Bigger panels need a different tool.</li>
+    <li><strong>No cloud backup.</strong> Because recordings are never uploaded, there is no server copy to rescue: if a guest closes their tab before downloading, their main track goes with it (the host's live backup is the safety net). The session screen and the guest checklist both say this out loud.</li>
   </ul>
 
   <p><a href="/">← Back to the studio</a></p>

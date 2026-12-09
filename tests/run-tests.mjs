@@ -22,6 +22,15 @@ import {
   sanitizeVaultRecord, saveToVault, listVault, deleteFromVault,
   createMemoryBackend, VAULT_LIMIT,
 } from '../assets/js/vault.js';
+import {
+  MAX_GUESTS, MAX_PEOPLE, guestCount, canAcceptGuest, upsertPerson,
+  removePerson, findPerson, namesLine,
+} from '../assets/js/util.js';
+import { crc32, createZip, readZip, normaliseZipName, dosDateTime } from '../assets/js/zip.js';
+import {
+  SESSION_FORMAT, buildManifest, validateManifest, formatChatLog,
+  packageTrackPath, packageFilename, buildSessionPackage, openSessionPackage,
+} from '../assets/js/sessionpack.js';
 
 let pass = 0, fail = 0;
 function ok(cond, name) { if (cond) { pass++; } else { fail++; console.log('  FAIL:', name); } }
@@ -396,6 +405,111 @@ function stubCtx() {
 
   const empty = mixDown([]);
   ok(empty.channels[0].length === 0 && empty.sampleRate === 0, 'mix: no tracks -> empty mix');
+}
+
+/* ---------- multi-guest roster: cap, join/leave maths ---------- */
+{
+  ok(MAX_PEOPLE === 6 && MAX_GUESTS === 5, 'roster: room is host + 5 guests');
+  let people = [{ id: 'h', name: 'Host', role: 'host' }];
+  ok(canAcceptGuest(people) === true, 'roster: empty room accepts a guest');
+  for (let i = 1; i <= 5; i++) people = upsertPerson(people, { id: 'g' + i, name: 'Guest' + i, role: 'guest' });
+  ok(people.length === 6 && guestCount(people) === 5, 'roster: five guests join');
+  ok(canAcceptGuest(people) === false, 'roster: the sixth guest is refused');
+  ok(people[0].role === 'host', 'roster: host always sorts first');
+  // A reconnecting guest refreshes their entry instead of duplicating.
+  people = upsertPerson(people, { id: 'g3', name: 'Guest Three', role: 'guest' });
+  ok(people.length === 6 && findPerson(people, 'g3').name === 'Guest Three', 'roster: reconnect upserts, no duplicate');
+  people = removePerson(people, 'g3');
+  ok(people.length === 5 && findPerson(people, 'g3') === null, 'roster: leaving removes exactly that person');
+  ok(canAcceptGuest(people) === true, 'roster: a freed seat can be filled again');
+  ok(namesLine([{ id: 'h', name: 'Ali', role: 'host' }, { id: 'a', name: 'Sara', role: 'guest' }, { id: 'b', name: 'Omar', role: 'guest' }]) === 'Sara and Omar', 'roster: names line skips the host and joins plainly');
+  ok(namesLine([{ id: 'h', name: 'Ali', role: 'host' }]) === '', 'roster: no guests -> empty names line');
+}
+
+/* ---------- zip: writer/reader roundtrip + integrity ---------- */
+{
+  // CRC-32 known vector ("123456789" -> 0xCBF43926, the standard check value).
+  const vec = new TextEncoder().encode('123456789');
+  ok(crc32(vec) === 0xcbf43926, 'zip: crc32 matches the standard check value');
+  const a = new TextEncoder().encode('first file contents');
+  const b = new Uint8Array([0, 1, 2, 250, 251, 255, 0, 99]);
+  const zip = createZip([
+    { name: 'one.txt', data: a, date: new Date(2026, 11, 9, 10, 30, 0) },
+    { name: 'dir/two.bin', data: b },
+  ]);
+  ok(zip[0] === 0x50 && zip[1] === 0x4b, 'zip: archive starts with PK signature');
+  const back = await readZip(zip);
+  ok(back.length === 2 && back[0].name === 'one.txt' && back[1].name === 'dir/two.bin', 'zip: entries roundtrip with names');
+  ok(new TextDecoder().decode(back[0].data) === 'first file contents', 'zip: text entry byte-exact');
+  ok(back[1].data.length === b.length && back[1].data.every((v, i) => v === b[i]), 'zip: binary entry byte-exact');
+  // A single flipped byte must fail the integrity check, not pass silently.
+  const corrupt = new Uint8Array(zip);
+  corrupt[40] ^= 0xff;
+  let threw = false;
+  try { await readZip(corrupt); } catch (e) { threw = true; }
+  ok(threw, 'zip: corrupted entry is rejected');
+  let dupThrew = false;
+  try { createZip([{ name: 'x', data: a }, { name: 'x', data: a }]); } catch (e) { dupThrew = true; }
+  ok(dupThrew, 'zip: duplicate entry names refused');
+  let travThrew = false;
+  try { createZip([{ name: '../evil.txt', data: a }]); } catch (e) { travThrew = true; }
+  ok(travThrew, 'zip: path traversal names refused');
+  ok(normaliseZipName('a\\b\\c.txt') === 'a/b/c.txt', 'zip: backslashes normalised');
+  const dt = dosDateTime(new Date(2026, 11, 9, 10, 30, 0));
+  ok(dt.dosDate === ((2026 - 1980) << 9) | (12 << 5) | 9 && dt.dosTime === (10 << 11) | (30 << 5), 'zip: DOS date/time encoding');
+  let notZip = false;
+  try { await readZip(new TextEncoder().encode('this is not a zip at all........')); } catch (e) { notZip = true; }
+  ok(notZip, 'zip: a non-zip file is rejected with a plain error');
+}
+
+/* ---------- session package: manifest, build, reopen ---------- */
+{
+  const manifest = buildManifest({
+    show: 'Panel Show — Ep 1', recordedAt: 1796800000000, durationSec: 3661,
+    people: [{ name: 'Ali', role: 'host' }, { name: 'Sara', role: 'guest' }, { name: 'Omar', role: 'guest' }],
+    markers: [{ sec: 65, by: 'Sara', label: 'Big claim' }, { sec: 5, by: 'Ali', label: '' }],
+    chat: [{ name: 'Sara', text: 'hello all', atSec: 12 }, { name: 'Ali', text: 'early note', atSec: -1 }],
+    tracks: [
+      { filename: 'panel-show_ali-host_original.webm', person: 'Ali', role: 'host', kind: 'original' },
+      { filename: 'panel-show_sara-guest-backup_original.webm', person: 'Sara', role: 'guest-backup', kind: 'backup' },
+    ],
+    hasMix: true,
+  });
+  ok(manifest.format === SESSION_FORMAT && manifest.mix === 'mix.wav', 'package: manifest carries format + mix pointer');
+  ok(manifest.markers[0].sec === 5 && manifest.markers[1].sec === 65, 'package: markers sorted by time');
+  ok(manifest.tracks[0].file === 'tracks/panel-show_ali-host_original.webm', 'package: track paths live under tracks/');
+  ok(validateManifest(manifest).ok === true, 'package: own manifest validates');
+  ok(validateManifest({ format: 'something-else', version: 1, tracks: [{ file: 'tracks/x.webm' }] }).ok === false, 'package: foreign manifest refused');
+  ok(validateManifest({ ...manifest, tracks: [] }).ok === false, 'package: manifest with no tracks refused');
+  ok(packageTrackPath('a/b/c.webm') === 'tracks/c.webm', 'package: track path strips directories');
+  ok(packageFilename('My Great Show!') === 'my-great-show_session-package.zip', 'package: download filename from show title');
+  const chatTxt = formatChatLog({ show: 'S', recordedAt: 1796800000000, chat: manifest.chat });
+  ok(chatTxt.includes('[0:12] Sara: hello all'), 'package: chat log stamps recording-relative times');
+  ok(chatTxt.includes('[--:--] Ali: early note'), 'package: pre-recording chat shows no fake time');
+
+  // Full build -> reopen roundtrip with real blobs (Node has Blob).
+  const trackBlob = new Blob([new Uint8Array([7, 7, 7, 1, 2, 3])], { type: 'video/webm' });
+  const mixBlob = new Blob([new Uint8Array([5, 5])], { type: 'audio/wav' });
+  const pkg = await buildSessionPackage({
+    manifest,
+    notesText: 'the show notes',
+    tracks: [
+      { filename: 'panel-show_ali-host_original.webm', blob: trackBlob },
+      { filename: 'panel-show_sara-guest-backup_original.webm', blob: trackBlob },
+    ],
+    mixBlob,
+  });
+  const opened = await openSessionPackage(pkg);
+  ok(opened.manifest.show === 'Panel Show — Ep 1', 'package: reopened manifest keeps the show');
+  ok(opened.files.get('tracks/panel-show_ali-host_original.webm').size === 6, 'package: track bytes survive the roundtrip');
+  ok(opened.files.has('mix.wav') && opened.files.has('session-notes.txt') && opened.files.has('chat.txt'), 'package: mix, notes and chat all inside');
+  const trackBytes = new Uint8Array(await opened.files.get('tracks/panel-show_ali-host_original.webm').arrayBuffer());
+  ok(trackBytes[0] === 7 && trackBytes[5] === 3, 'package: track content byte-exact after roundtrip');
+  let missingThrew = false;
+  const broken = buildManifest({ show: 'X', people: [], markers: [], chat: [], tracks: [{ filename: 'ghost.webm', person: 'G', role: 'guest', kind: 'original' }], hasMix: false });
+  const brokenPkg = await buildSessionPackage({ manifest: broken, notesText: '', tracks: [] });
+  try { await openSessionPackage(brokenPkg); } catch (e) { missingThrew = /missing a track/.test(e.message); }
+  ok(missingThrew, 'package: a package missing a listed track is refused plainly');
 }
 
 console.log(`\nGuestMint tests: ${pass} passed, ${fail} failed`);

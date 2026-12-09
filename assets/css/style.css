@@ -350,3 +350,99 @@ header.site nav a{padding:11px 0}
 .clean-controls input[type="checkbox"]{width:20px;height:20px;accent-color:var(--brand);flex:none}
 .chat:focus-within{border-color:var(--brand)}
 .chat input:focus{background:var(--tint-1)}
+
+/* ---------- Multi-guest session screen (9 Dec rebuild) ----------
+   THE SESSION SCREEN LAW: while a session is live, the page itself
+   never scrolls. The call screen becomes a fixed full-viewport app
+   surface — status bar and record controls are always visible, the
+   stage and the side panel scroll INTERNALLY, and chat is docked
+   (side panel on desktop, a toggle sheet on mobile that opens above
+   the controls and never covers the status bar). */
+.hero-steps {
+  display: flex; gap: 8px 28px; flex-wrap: wrap; justify-content: center;
+  list-style: none; margin: 28px auto 0; padding: 0;
+  color: rgba(255,255,255,.85); font-size: 1.03rem;
+}
+.hero-steps strong { color: #fff; margin-right: 2px; }
+
+body.in-session { overflow: hidden; position: fixed; inset: 0; width: 100%; }
+body.in-session header.site,
+body.in-session footer.site,
+body.in-session .fleet-dir,
+body.in-session .sisters,
+body.in-session > .ad-slot { display: none; }
+body.in-session main.wrap { max-width: none; padding: 0; }
+body.in-session #screen-call { padding: 0; animation: none; }
+
+.sess {
+  position: relative;
+  height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column;
+  background: #fff;
+}
+.sess-head { padding: 10px 18px 0; flex: none; }
+.sess-head .sess-title { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.sess-head h2 { margin: 0; font-size: 1.3rem; }
+.sess-head .sub { margin: 0; }
+.sess-head .statusbar { margin: 10px 0 6px; }
+.people-line { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; font-weight: 600; }
+
+.sess-main { flex: 1; min-height: 0; display: flex; }
+.sess-stage { flex: 1; min-width: 0; overflow-y: auto; padding: 8px 18px 14px; }
+.sess-stage .rec-note { color: var(--muted); font-size: 0.92rem; }
+#share-box { margin-bottom: 14px; }
+#share-box summary { cursor: pointer; font-size: 1.05rem; padding: 2px 0 6px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.tiles[data-count="1"] { grid-template-columns: minmax(0, 580px); }
+.tile-meter {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+  background: rgba(255,255,255,.22);
+}
+.tile-meter > div { height: 100%; width: 0%; background: var(--brand); transition: width 0.08s linear; }
+
+.sess-side {
+  width: 352px; flex: none; border-left: 2px solid var(--line);
+  overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px;
+  background: #fff;
+}
+.sess-side .chat { height: auto; flex: 1 1 250px; min-height: 210px; }
+.sess-side .side-card { padding: 16px; }
+.sess-side details.side-card summary { cursor: pointer; }
+.chat-head { font-weight: 800; padding: 10px 14px 0; }
+.chat .log p.sys { color: var(--muted); font-style: italic; font-size: 0.88rem; text-align: center; }
+.chat-log-static p { margin: 0 0 8px; }
+.chat-log-static .who { font-weight: 800; }
+
+.sess-controls {
+  flex: none; border-top: 2px solid var(--line); background: #fff;
+  padding: 10px 18px; display: flex; gap: 10px; align-items: center;
+}
+.sess-controls .controls { flex: 1; margin: 0; }
+.chat-toggle { display: none; width: auto; margin-top: 0; flex: none; position: relative; }
+.chat-badge {
+  background: var(--danger); color: #fff; border-radius: 999px;
+  padding: 0 7px; font-size: 0.78rem; font-weight: 800; line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .sess-head { padding: 8px 12px 0; }
+  .sess-stage { padding: 6px 12px 12px; }
+  .sess-controls { padding: 8px 12px; }
+  .sess-controls .controls .btn { min-width: 0; padding: 12px 8px; font-size: 0.95rem; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .chat-toggle { display: inline-flex; }
+  /* The side panel becomes a bottom sheet: it rises above the
+     controls bar and stops well below the status bar, so the
+     recording state is never covered. */
+  .sess-side {
+    position: absolute; left: 0; right: 0; bottom: 69px; z-index: 30;
+    width: auto; max-height: calc(100% - 69px - 132px);
+    border-left: none; border-top: 2px solid var(--brand);
+    box-shadow: 0 -18px 38px -18px rgba(4,61,30,.35);
+    transform: translateY(calc(100% + 69px));
+    transition: transform 0.25s var(--ease);
+  }
+  .sess-side.open { transform: translateY(0); }
+  .sess-side .chat { flex: none; height: 260px; }
+}

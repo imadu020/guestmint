@@ -63,15 +63,16 @@ gtag('config', 'G-GS6G2HCK48');
 
   <h2>What happens to your voice and video</h2>
   <ul>
-    <li><strong>The call</strong> travels directly between the two browsers (WebRTC). It is not routed through, recorded by, or visible to GuestMint.</li>
+    <li><strong>The call</strong> travels directly between the browsers in the room (WebRTC) — with up to six people, every browser connects directly to every other. It is not routed through, recorded by, or visible to GuestMint. Like any direct connection, taking part means the other participants' browsers connect to yours, so participants can see each other's connection (IP) addresses — that is how WebRTC works everywhere, and it is worth knowing before you record with strangers.</li>
     <li><strong>The recordings</strong> are made by your own browser, on your own device, and stay there until <em>you</em> download them. GuestMint never receives a copy — it cannot, there is no server to receive one.</li>
     <li><strong>The clean-up</strong> (silence trimming, levelling, noise gate) runs entirely in your browser on your device.</li>
-    <li><strong>Chat messages and markers</strong> travel only between the two browsers in the room, and are gone when the room closes.</li>
+    <li><strong>Chat messages and markers</strong> travel between the browsers in the room <em>through the host's browser</em>, which relays them to everyone (the voices and video never relay — they connect directly). The host is a participant, so the host sees the chat like everyone else. Chat and markers are gone when the room closes — except that the host's whole-session package, if they download one, includes the chat log and markers, like show notes.</li>
+    <li><strong>The host's backups:</strong> while recording, the host's browser also records a lower-quality copy of each guest's live stream, on the host's device only — a safety net in case a guest forgets to send their own track. It never leaves the host's device unless the host chooses to share it, exactly like the host's own track.</li>
   </ul>
 
   <h2>The third parties involved in connecting a call</h2>
   <ul>
-    <li><strong>A connection broker</strong> (PeerJS's free public cloud) introduces the two browsers so they can find each other — like a telephone exchange. It sees connection metadata (that two browsers asked to connect), never your audio, video, recordings or files.</li>
+    <li><strong>A connection broker</strong> (PeerJS's free public cloud) introduces the browsers in a room so they can find each other — like a telephone exchange. It sees connection metadata (room codes and that browsers asked to connect), never your audio, video, recordings or files.</li>
     <li><strong>STUN servers</strong> (Google's public ones) help the browsers find a path through home routers. They see network addresses, not content.</li>
     <li><strong>Cloudflare Pages</strong> serves this website's files, like any web host. It serves pages; it does not receive recordings.</li>
   </ul>
@@ -79,16 +80,16 @@ gtag('config', 'G-GS6G2HCK48');
   <h2>The third parties behind the website itself</h2>
   <p>Your <strong>recordings</strong> never touch any of these — but a normal visit to this website does, and you deserve the full list:</p>
   <ul>
-    <li><strong>Google Analytics</strong> runs on every page (including this one) and tells us roughly how many people visit, which pages they open and what country they are in. It is analytics about <em>page visits</em>: it has no access to your calls, recordings, chat or markers, which never leave the two browsers in the room.</li>
+    <li><strong>Google Analytics</strong> runs on every page (including this one) and tells us roughly how many people visit, which pages they open and what country they are in. It is analytics about <em>page visits</em>: it has no access to your calls, recordings, chat or markers, which never leave the browsers in the room.</li>
     <li><strong>Adsterra</strong> serves the ads that keep GuestMint free. Its ad scripts load from Adsterra's own domains, and ad partners may use cookies to show and measure ads. No ad code runs inside the call screen, near the recording controls.</li>
     <li><strong>Google Fonts</strong> supplies the typeface these pages are set in, so your browser makes one request to Google's font servers when a page loads.</li>
-    <li><strong>A sponsor link on downloads:</strong> to keep GuestMint free, the first time you download a recording or the show notes in a browsing session, a sponsor's page (the same link labelled "Sponsored" in the footer) may also open in a new tab. Your download always starts normally — it is never blocked, delayed or replaced.</li>
+    <li><strong>A sponsor link on downloads:</strong> to keep GuestMint free, the first time you download a recording, the show notes or a session package in a browsing session, a sponsor's page (the same link labelled "Sponsored" in the footer) may also open in a new tab. Your download always starts normally — it is never blocked, delayed or replaced.</li>
   </ul>
 
   <h2>What GuestMint stores about you</h2>
   <p>Nothing about your recordings exists on any server — there are no accounts, no sign-ups, and no database of ours. (Page-visit analytics, listed above, are the one exception, and they never see a recording.) Things are saved <strong>in your own browser, on your own device only</strong>:</p>
   <ul>
-    <li><strong>Your session setup and history</strong> (in localStorage), so a returning host can re-open a session in one click: your name, episode title, your camera/microphone choices from the device check, and a short history of finished sessions (date, episode title, the other person's name, and how long the recording ran). Erase them any time with the "Forget saved setup" and "Clear history" buttons on the home page.</li>
+    <li><strong>Your session setup and history</strong> (in localStorage), so a returning host can re-open a session in one click: your name, episode title, your camera/microphone choices from the device check, and a short history of finished sessions (date, episode title, the other people's names, and how long the recording ran). Erase them any time with the "Forget saved setup" and "Clear history" buttons on the home page.</li>
     <li><strong>Your finished recordings, in the recording vault</strong> (in your browser's IndexedDB): when a recording is stopped and assembled, that finished track is also kept in this browser — listed in the "Recordings on this device" panel on the home page and the post-session screen — until <em>you</em> download it or delete it there. It is never uploaded, never sent to GuestMint or anyone else, and it holds finished tracks only (up to the 10 most recent). Deleting a track in the panel removes it for good, and clearing this site's data in your browser removes the whole vault.</li>
   </ul>
   <p>Your name and episode title also appear in the file names of the downloads you save. The ads and analytics on this site are covered in the section above.</p>

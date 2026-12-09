@@ -83,9 +83,52 @@ export function formatShowNotes({ title, when, names, markers }) {
   lines.push(
     '',
     'Reminder: each person’s main track was recorded on their own device.',
-    'The host also holds a lower-quality live backup of the guest’s voice.',
+    'The host also holds lower-quality live backups of the guests’ voices.',
   );
   return lines.join('\n');
+}
+
+/* ---------- Multi-guest rooms: the roster ----------
+   A room is the host plus up to MAX_GUESTS guests. The roster is a
+   plain array of {id, name, role} in join order (host first); the
+   host's browser is the authority and broadcasts it. These helpers
+   are pure so the cap and the join/leave maths are unit-tested. */
+export const MAX_GUESTS = 5;
+export const MAX_PEOPLE = MAX_GUESTS + 1; // host + guests
+
+export function guestCount(people) {
+  return (people || []).filter(p => p && p.role === 'guest').length;
+}
+
+/* Can one more guest be accepted into this roster? */
+export function canAcceptGuest(people, maxGuests = MAX_GUESTS) {
+  return guestCount(people) < maxGuests;
+}
+
+/* Insert a person, or refresh the entry with the same id (a guest who
+   reconnects keeps one tile, not two). Returns a new array; the input
+   is not mutated. The host always sorts first, then join order. */
+export function upsertPerson(people, person) {
+  const list = Array.isArray(people) ? people.filter(p => p && p.id !== person.id) : [];
+  list.push({ id: person.id, name: String(person.name || 'Guest'), role: person.role === 'host' ? 'host' : 'guest' });
+  list.sort((a, b) => (a.role === 'host' ? 0 : 1) - (b.role === 'host' ? 0 : 1));
+  return list;
+}
+
+export function removePerson(people, id) {
+  return (people || []).filter(p => p && p.id !== id);
+}
+
+export function findPerson(people, id) {
+  return (people || []).find(p => p && p.id === id) || null;
+}
+
+/* "Sara, Omar and Aisha" — for history lines and package manifests. */
+export function namesLine(people, { excludeRole = 'host' } = {}) {
+  const names = (people || []).filter(p => p && p.role !== excludeRole).map(p => p.name);
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 
 export function slugify(text, fallback = 'session') {

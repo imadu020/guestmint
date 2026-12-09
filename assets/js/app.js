@@ -1,12 +1,21 @@
-/* GuestMint studio — lobby, device check, WebRTC call (PeerJS cloud
-   broker, media flows peer-to-peer), synced LOCAL recording on both
-   sides, chat, markers, and the post-session clean-up studio.
-   There is no GuestMint server: nothing is uploaded anywhere. */
-import { makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec, trackFilename, formatShowNotes, sanitizeMarkerLabel } from './util.js';
+/* GuestMint studio — lobby, device check, multi-guest WebRTC call
+   (PeerJS cloud broker; media flows peer-to-peer in a mesh), synced
+   LOCAL recording on every device, in-session chat, markers, the
+   post-session clean-up studio and whole-session packages.
+   There is no GuestMint server: nothing is uploaded anywhere.
+   A room is one host + up to 5 guests. The host's browser is the
+   room's authority: it keeps the roster, relays chat and markers,
+   and starts/stops the recording on every device at once. */
+import {
+  makeRoomCode, parseRoomCode, formatRoomCode, peerIdForCode, fmtTime, markerOffsetSec,
+  trackFilename, formatShowNotes, sanitizeMarkerLabel,
+  MAX_GUESTS, MAX_PEOPLE, canAcceptGuest, upsertPerson, removePerson, findPerson, namesLine,
+} from './util.js';
 import { cleanTrack, encodeWav, waveformPeaks, analyzeTrackQuality, mixDown } from './dsp.js';
 import { loadSetup, saveSetup, clearSetup, hasSetup, loadHistory, addHistoryEntry, clearHistory } from './store.js';
 import { wireAudioChain, wireMeterOnly } from './live.js';
 import { createIndexedDbBackend, createMemoryBackend, saveToVault, listVault, deleteFromVault } from './vault.js';
+import { buildManifest, buildSessionPackage, openSessionPackage, packageFilename } from './sessionpack.js';
 
 const Peer = window.Peer;
 const $ = id => document.getElementById(id);
@@ -14,35 +23,48 @@ const $ = id => document.getElementById(id);
 const S = {
   role: null,            // 'host' | 'guest'
   myName: '',
-  peerName: '',
+  myPeerId: null,
   showTitle: 'GuestMint Session',
   code: null,
   peer: null,
-  conn: null,
-  call: null,
+  hostConn: null,        // guest side only: the data connection to the host
+  roomFull: false,       // guest side: the host refused us (room at MAX_PEOPLE)
+  people: [],            // roster incl. self: {id, name, role}
+  peers: new Map(),      // remote peerId -> {conn?, call, stream, meter, backupRec, backupChunks}
+  tiles: new Map(),      // peerId (or 'self') -> {root, video, tag, waiting, meterFill}
+  initialGuestIds: null, // guest side: ids present when I joined (I call them; later joiners call me)
   localStream: null,
-  remoteStream: null,
   audioOnly: false,
-  connected: false,
   recording: false,
   recStartedAt: 0,       // performance.now() when recording started here
+  enteredAt: 0,          // performance.now() when the call screen opened
   recTimer: null,
   qualityTimer: null,
   localRec: null, localChunks: [],
-  backupRec: null, backupChunks: [],
-  markers: [],           // {sec, by}
+  markers: [],           // {sec, by, label}
+  chatLog: [],           // {name, text, atSec} — atSec from recording start, -1 before recording
+  chatUnread: 0,
   tracks: [],            // finished recordings for the studio screen
+  sessionPeople: null,   // roster snapshot taken when recording started
+  packageMode: false,    // studio is showing an opened session package
   meterCtx: null, meterRAF: null,
   callStream: null,      // local stream after the live gate chain (call + recorder hear this)
-  liveCtx: null, localChain: null, remoteMeter: null, liveTimer: null,
+  liveCtx: null, localChain: null, liveTimer: null,
 };
 
 function showScreen(name) {
   for (const el of document.querySelectorAll('.screen')) el.classList.remove('active');
   $('screen-' + name).classList.add('active');
-  window.scrollTo(0, 0);
+  document.body.classList.toggle('in-session', name === 'call');
+  // Instant, not the page's smooth scroll: the session screen's
+  // scroll lock must land at exactly 0, never mid-animation.
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 function setErr(id, msg) { const el = $(id); if (el) el.textContent = msg || ''; }
+function personName(id, fallback = 'Guest') {
+  const p = findPerson(S.people, id);
+  return p ? p.name : fallback;
+}
 
 /* ---------------- Saved setup + history (this device only) ----------------
    The host's session setup (name, episode title, device-check choices)
@@ -166,7 +188,7 @@ async function vaultSave(track) {
 
 function startHostSession() {
   const name = $('host-name').value.trim();
-  if (!name) return setErr('create-error', 'Please enter your name — your guest will see it.');
+  if (!name) return setErr('create-error', 'Please enter your name — your guests will see it.');
   S.role = 'host';
   S.myName = name;
   S.showTitle = $('show-title').value.trim() || 'GuestMint Session';
@@ -191,6 +213,14 @@ $('btn-join').addEventListener('click', () => {
 /* A guest who opens the shared link lands with the code pre-filled. */
 const urlCode = parseRoomCode(location.search);
 if (urlCode) { $('join-code').value = formatRoomCode(urlCode); $('guest-name').focus(); }
+
+/* Open a session package straight from the lobby — yesterday's
+   recording, reopened in the studio without recording anything. */
+$('pkg-file-lobby').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) handleOpenPackage(f, 'pkg-open-lobby-msg');
+});
 
 /* ---------------- Device check ---------------- */
 
@@ -319,7 +349,7 @@ $('btn-enter').addEventListener('click', () => {
 /* ---------------- Call (PeerJS) ---------------- */
 
 /* Default: the free PeerJS Cloud broker. window.GM_PEER_OPTS may override
-   this before app.js loads — used by tools/boot-proof.mjs to run the same
+   this before app.js loads — used by tools/*-proof.mjs to run the same
    code against a local broker when the sandbox proxy blocks the cloud. */
 const PEER_OPTS = window.GM_PEER_OPTS || {
   host: '0.peerjs.com', port: 443, secure: true, path: '/',
@@ -330,8 +360,8 @@ const PEER_OPTS = window.GM_PEER_OPTS || {
 /* Live meters + your own mic's optional noise gate. Your mic runs
    through a WebAudio chain (analyser for the meter, a gain node for
    the gate) and the call + your recorder hear the chain's output;
-   your guest's incoming audio is only metered, never touched — their
-   gate runs on their device. If WebAudio is unavailable, the raw
+   incoming audio is only metered, never touched — each person's gate
+   runs on their own device. If WebAudio is unavailable, the raw
    stream is used exactly as before. */
 function setupLiveAudio() {
   S.callStream = S.localStream;
@@ -351,14 +381,17 @@ function setupLiveAudio() {
           enabled: $('gate-enabled').checked,
           thresholdDb: Number($('gate-threshold').value),
         });
-        $('meter-local').style.width = Math.min(100, m.peak * 160) + '%';
+        const myTile = S.tiles.get('self');
+        if (myTile) myTile.meterFill.style.width = Math.min(100, m.peak * 160) + '%';
         $('gate-state').textContent = !$('gate-enabled').checked
           ? 'Gate off — everything passes (the default).'
           : (m.gateOpen ? 'Gate open — your voice is passing.' : 'Gate closed — quiet sounds are being hushed.');
       }
-      if (S.remoteMeter) {
-        const r = S.remoteMeter.tick();
-        $('meter-remote').style.width = Math.min(100, r.peak * 160) + '%';
+      for (const rec of S.peers.values()) {
+        if (!rec.meter) continue;
+        const r = rec.meter.tick();
+        const tile = S.tiles.get(rec.id);
+        if (tile) tile.meterFill.style.width = Math.min(100, r.peak * 160) + '%';
       }
     }, 90);
   } catch (e) { S.callStream = S.localStream; /* meters/gate are an enhancement, never a blocker */ }
@@ -367,16 +400,87 @@ $('gate-threshold').addEventListener('input', () => {
   $('gate-threshold-val').textContent = $('gate-threshold').value + ' dB';
 });
 
+/* ---------------- Tiles: one per person, reconciled with the roster -- */
+
+function ensureTile(id, { name, self = false } = {}) {
+  let tile = S.tiles.get(id);
+  if (tile) {
+    tile.tag.textContent = name;
+    return tile;
+  }
+  const root = document.createElement('div');
+  root.className = 'vtile';
+  root.dataset.tile = id;
+  const video = document.createElement('video');
+  video.autoplay = true; video.playsInline = true;
+  if (self) video.muted = true;
+  const waiting = document.createElement('div');
+  waiting.className = 'novideo';
+  waiting.textContent = self ? '' : 'Waiting for them to connect…';
+  if (self) waiting.classList.add('hidden');
+  const meter = document.createElement('div');
+  meter.className = 'tile-meter';
+  const meterFill = document.createElement('div');
+  meter.appendChild(meterFill);
+  const tag = document.createElement('span');
+  tag.className = 'tag';
+  tag.textContent = name;
+  root.append(video, waiting, meter, tag);
+  $('tiles').appendChild(root);
+  tile = { root, video, tag, waiting, meterFill };
+  S.tiles.set(id, tile);
+  return tile;
+}
+
+function renderTiles() {
+  // Self first, then the roster order. Moving existing nodes keeps
+  // their streams playing; tiles for people who left are removed.
+  const selfTile = ensureTile('self', { name: `${S.myName} (you)`, self: true });
+  if (selfTile.video.srcObject !== S.localStream) selfTile.video.srcObject = S.localStream;
+  const keep = new Set(['self']);
+  for (const p of S.people) {
+    if (p.id === S.myPeerId) continue;
+    keep.add(p.id);
+    const tile = ensureTile(p.id, { name: p.name });
+    $('tiles').appendChild(tile.root);
+  }
+  for (const [id, tile] of [...S.tiles]) {
+    if (!keep.has(id)) { tile.root.remove(); S.tiles.delete(id); }
+  }
+  const n = S.people.length;
+  $('tiles').dataset.count = String(Math.max(1, n));
+  $('people-line').textContent = n <= 1
+    ? 'Just you so far — share the invite and your guests will appear here.'
+    : `In this session: ${S.people.map(p => p.id === S.myPeerId ? `${p.name} (you)` : p.name).join(' · ')}`;
+}
+
+function updatePeerState() {
+  const connected = [...S.peers.values()].filter(r => r.stream).length;
+  const guests = S.people.filter(p => p.role === 'guest').length;
+  if (S.role === 'host') {
+    $('peer-state').textContent = guests === 0
+      ? 'Waiting for guests…'
+      : `${connected} of ${guests} guest${guests === 1 ? '' : 's'} connected`;
+  } else {
+    $('peer-state').textContent = connected ? 'Connected' : 'Connecting…';
+  }
+  // The host can record once at least one guest's media is flowing.
+  if (S.role === 'host' && !S.recording) $('btn-record').disabled = connected === 0;
+}
+
+/* ---------------- Entering the room ---------------- */
+
 function enterCall() {
   showScreen('call');
+  S.enteredAt = performance.now();
   setupLiveAudio();
-  $('video-local').srcObject = S.localStream;
-  $('tag-local').textContent = `${S.myName} (you)`;
-  $('tag-remote').textContent = 'Waiting…';
+  S.people = [];
+  renderTiles();
   if (S.role === 'host') {
     $('call-heading').textContent = S.showTitle;
-    $('call-sub').textContent = 'You are the host. Share the invite below — when your guest joins, you’ll see them here.';
+    $('call-sub').textContent = `You are the host. Share the invite below — up to ${MAX_GUESTS} guests can join, and everyone appears here.`;
     $('share-box').classList.remove('hidden');
+    $('share-box').open = true;
     $('share-code').textContent = formatRoomCode(S.code);
     const link = `${location.origin}${location.pathname}?room=${S.code}`;
     $('share-link').textContent = link;
@@ -385,12 +489,14 @@ function enterCall() {
       window.QRCode.toCanvas(canvas, link, { width: 168, margin: 1 }, err => { if (!err) $('qr-box').appendChild(canvas); });
     } catch (e) { /* QR is a bonus; the link and code are the essentials */ }
     $('btn-record').textContent = '● Start recording';
-    $('rec-note').textContent = 'When you press Record, both sides start recording locally — each device records its own microphone directly, at the best quality the browser offers. You also keep a lower-quality live backup of your guest’s voice here, just in case.';
+    $('rec-note').textContent = 'When you press Record, everyone in the room starts recording at the same time — each device records its own microphone directly, at the best quality the browser offers. You also keep a lower-quality live backup of each guest’s voice here, just in case.';
     connectAsHost();
   } else {
     $('call-heading').textContent = `Room ${formatRoomCode(S.code)}`;
     $('call-sub').textContent = 'You are the guest. Connecting you to your host…';
+    $('share-box').classList.add('hidden');
     $('btn-record').textContent = 'Host controls recording';
+    $('btn-record').disabled = true;
     $('rec-note').textContent = 'The host controls recording. Your voice and video are recorded on THIS device, directly from your mic and camera — at the end you’ll download your track here and send it to your host. Nothing is uploaded.';
     connectAsGuest();
   }
@@ -399,45 +505,87 @@ function enterCall() {
   // end a call that had never recorded anything.
 }
 
-function wireConn(conn) {
-  S.conn = conn;
-  conn.on('data', onData);
-  conn.on('close', () => {
-    $('peer-state').textContent = S.role === 'host' ? 'Guest has left the room.' : 'Host has left the room.';
-    setErr('call-error', 'The other side disconnected. If you recorded anything, press “Stop & finish” to get your tracks.');
-  });
-  conn.on('error', err => setErr('call-error', 'Connection hiccup: ' + (err && err.message ? err.message : err)));
+function peerRec(id) {
+  let rec = S.peers.get(id);
+  if (!rec) {
+    rec = { id, conn: null, call: null, stream: null, meter: null, backupRec: null, backupChunks: [] };
+    S.peers.set(id, rec);
+  }
+  return rec;
 }
 
-function wireCall(call) {
-  S.call = call;
+/* One media call, whichever direction it was opened in. The stream it
+   delivers belongs to exactly one person — that attribution is what
+   keeps the tiles, the meters and the host's per-guest backups true. */
+function wireCall(call, remoteId) {
+  const rec = peerRec(remoteId);
+  rec.call = call;
   call.on('stream', remote => {
-    S.remoteStream = remote;
+    rec.stream = remote;
     try {
-      if (S.liveCtx && remote.getAudioTracks().length) S.remoteMeter = wireMeterOnly(S.liveCtx, remote);
-    } catch (e) { /* remote meter is a nicety */ }
-    $('video-remote').srcObject = remote;
-    $('remote-waiting').classList.add('hidden');
-    $('tag-remote').textContent = S.peerName || 'Guest';
-    S.connected = true;
-    $('peer-state').textContent = 'Connected';
-    if (S.role === 'host') $('btn-record').disabled = false;
-    $('btn-marker').disabled = !S.recording;
+      if (S.liveCtx && remote.getAudioTracks().length) rec.meter = wireMeterOnly(S.liveCtx, remote);
+    } catch (e) { /* a meter is a nicety */ }
+    const tile = ensureTile(remoteId, { name: personName(remoteId) });
+    tile.video.srcObject = remote;
+    tile.waiting.classList.add('hidden');
+    updatePeerState();
     startQualityPolling();
-    maybeStartBackup();
+    maybeStartBackup(remoteId);
   });
-  call.on('close', () => { $('peer-state').textContent = 'Call ended.'; });
+  call.on('close', () => {
+    rec.stream = null;
+    rec.call = null;
+    const tile = S.tiles.get(remoteId);
+    if (tile) { tile.video.srcObject = null; tile.waiting.classList.remove('hidden'); }
+    updatePeerState();
+  });
   call.on('error', err => setErr('call-error', 'Call error: ' + (err && err.message ? err.message : err)));
+}
+
+function callPeer(remoteId) {
+  if (!S.peer || !S.localStream) return;
+  const rec = peerRec(remoteId);
+  if (rec.call) return;
+  try { wireCall(S.peer.call(remoteId, S.callStream || S.localStream), remoteId); }
+  catch (e) { /* a failed call attempt surfaces via roster/state, never a crash */ }
+}
+
+/* ---------------- Host side ---------------- */
+
+function broadcast(msg, exceptId = null) {
+  for (const rec of S.peers.values()) {
+    if (rec.id === exceptId) continue;
+    if (rec.conn && rec.conn.open) { try { rec.conn.send(msg); } catch (e) {} }
+  }
+}
+
+function broadcastRoster() {
+  broadcast({ t: 'roster', people: S.people });
+}
+
+function setRoster(people, { initial = false } = {}) {
+  const before = new Map(S.people.map(p => [p.id, p.name]));
+  S.people = people;
+  renderTiles();
+  updatePeerState();
+  // Join/leave system lines (display only — never in the packaged chat).
+  for (const p of S.people) {
+    if (!before.has(p.id) && p.id !== S.myPeerId && !initial) addChatSystem(`${p.name} joined the session.`);
+  }
+  for (const [id, name] of before) {
+    if (id !== S.myPeerId && !findPerson(S.people, id)) addChatSystem(`${name} left the session.`);
+  }
 }
 
 function connectAsHost() {
   $('conn-quality').textContent = 'Opening your room…';
   S.peer = new Peer(peerIdForCode(S.code), PEER_OPTS);
-  S.peer.on('open', () => { $('conn-quality').textContent = 'Room open — waiting for your guest to join.'; });
-  S.peer.on('connection', conn => {
-    wireConn(conn);
-    conn.on('open', () => conn.send({ t: 'welcome', name: S.myName, show: S.showTitle }));
+  S.peer.on('open', id => {
+    S.myPeerId = id;
+    setRoster([{ id, name: S.myName, role: 'host' }], { initial: true });
+    $('conn-quality').textContent = 'Room open — waiting for guests to join.';
   });
+  S.peer.on('connection', conn => wireGuestConn(conn));
   S.peer.on('error', err => {
     if (err.type === 'unavailable-id') {
       // Code collision with another live room: quietly pick a new code.
@@ -455,15 +603,87 @@ function connectAsHost() {
   });
 }
 
+function wireGuestConn(conn) {
+  const rec = peerRec(conn.peer);
+  rec.conn = conn;
+  conn.on('data', msg => onGuestData(conn.peer, msg));
+  conn.on('close', () => {
+    const name = personName(conn.peer);
+    stopBackup(conn.peer, true);
+    const r = S.peers.get(conn.peer);
+    if (r && r.call) { try { r.call.close(); } catch (e) {} }
+    S.peers.delete(conn.peer);
+    if (findPerson(S.people, conn.peer)) {
+      setRoster(removePerson(S.people, conn.peer));
+      broadcastRoster();
+      $('peer-state').textContent = `${name} has left the room.`;
+    }
+  });
+  conn.on('error', err => setErr('call-error', 'Connection hiccup: ' + (err && err.message ? err.message : err)));
+}
+
+function onGuestData(guestId, msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.t) {
+    case 'hello': {
+      const rec = peerRec(guestId);
+      if (!findPerson(S.people, guestId) && !canAcceptGuest(S.people)) {
+        try { rec.conn.send({ t: 'room-full', max: MAX_PEOPLE }); } catch (e) {}
+        setTimeout(() => { try { rec.conn.close(); } catch (e) {} }, 400);
+        return;
+      }
+      const name = String(msg.name || 'Guest').slice(0, 40);
+      setRoster(upsertPerson(S.people, { id: guestId, name, role: 'guest' }));
+      try {
+        rec.conn.send({ t: 'welcome', name: S.myName, show: S.showTitle, people: S.people });
+      } catch (e) {}
+      broadcastRoster();
+      // The host calls each guest back with media (the established
+      // pattern), so the guest's stream lands on exactly one tile and
+      // exactly one backup recorder here.
+      callPeer(guestId);
+      break;
+    }
+    case 'chat': {
+      const entry = { name: String(msg.name || personName(guestId)), text: String(msg.text || ''), atSec: Number(msg.atSec) || -1 };
+      addChatEntry(entry, false);
+      broadcast({ t: 'chat', ...entry }, guestId);
+      break;
+    }
+    case 'marker': {
+      addMarker(Number(msg.at) || 0, String(msg.by || personName(guestId)), false, msg.label || '');
+      broadcast({ t: 'marker', at: Number(msg.at) || 0, by: msg.by, label: msg.label || '' }, guestId);
+      break;
+    }
+  }
+}
+
+/* ---------------- Guest side ---------------- */
+
 function connectAsGuest() {
   $('conn-quality').textContent = 'Finding your host’s room…';
   S.peer = new Peer(PEER_OPTS);
-  S.peer.on('open', () => {
+  S.peer.on('open', id => {
+    S.myPeerId = id;
+    setRoster([{ id, name: S.myName, role: 'guest' }], { initial: true });
     const conn = S.peer.connect(peerIdForCode(S.code), { reliable: true });
-    wireConn(conn);
+    S.hostConn = conn;
+    conn.on('data', onHostData);
     conn.on('open', () => conn.send({ t: 'hello', name: S.myName }));
+    conn.on('close', () => {
+      if (S.roomFull) return; // the room-full message already explained it
+      $('peer-state').textContent = 'Host has left the room.';
+      setErr('call-error', 'The host disconnected. If you recorded anything, press “Stop & finish” to get your tracks.');
+    });
+    conn.on('error', err => setErr('call-error', 'Connection hiccup: ' + (err && err.message ? err.message : err)));
   });
-  S.peer.on('call', call => wireCall(call));
+  // Media calls arrive from the host and from guests who were already
+  // in the room when I joined (they never call me — I call them, see
+  // onHostData 'welcome'). Answer everything with my stream.
+  S.peer.on('call', call => {
+    try { call.answer(S.callStream || S.localStream); } catch (e) {}
+    wireCall(call, call.peer);
+  });
   S.peer.on('error', err => {
     if (err.type === 'peer-unavailable') {
       setErr('call-error', 'We couldn’t find that room. Check the code — and ask your host to keep their room tab open, then refresh this page.');
@@ -475,21 +695,37 @@ function connectAsGuest() {
   });
 }
 
-function onData(msg) {
+function onHostData(msg) {
   if (!msg || typeof msg !== 'object') return;
   switch (msg.t) {
-    case 'hello': // host receives
-      S.peerName = msg.name || 'Guest';
-      $('tag-remote').textContent = S.peerName;
-      $('conn-quality').textContent = `${S.peerName} is here — starting the call…`;
-      // S.conn.peer is the guest's own peer id — call them back on it.
-      if (S.localStream && !S.call) wireCall(S.peer.call(S.conn.peer, S.callStream || S.localStream));
-      break;
-    case 'welcome': // guest receives
-      S.peerName = msg.name || 'Host';
+    case 'welcome': {
       S.showTitle = msg.show || S.showTitle;
       $('call-heading').textContent = S.showTitle;
-      $('call-sub').textContent = `You are the guest of ${S.peerName}. Say hello!`;
+      $('call-sub').textContent = `You are the guest of ${msg.name || 'the host'}. Say hello!`;
+      // Everyone already here (except the host, who calls me) gets a
+      // media call FROM me — the newcomer-calls rule that builds the
+      // mesh without duplicate calls.
+      S.initialGuestIds = new Set((msg.people || []).filter(p => p.role === 'guest' && p.id !== S.myPeerId).map(p => p.id));
+      setRoster(msg.people || [], { initial: true });
+      for (const id of S.initialGuestIds) callPeer(id);
+      break;
+    }
+    case 'roster': {
+      setRoster(msg.people || []);
+      // People who left take their media with them.
+      const alive = new Set((msg.people || []).map(p => p.id));
+      for (const [id, rec] of [...S.peers]) {
+        if (!alive.has(id)) {
+          if (rec.call) { try { rec.call.close(); } catch (e) {} }
+          S.peers.delete(id);
+        }
+      }
+      break;
+    }
+    case 'room-full':
+      S.roomFull = true;
+      $('peer-state').textContent = 'Room full.';
+      setErr('call-error', `This room is full — GuestMint rooms hold up to ${MAX_PEOPLE} people (a host and ${MAX_GUESTS} guests). Ask the host to start a new room, or wait for a space.`);
       break;
     case 'rec-start':
       startLocalRecording();
@@ -498,22 +734,22 @@ function onData(msg) {
       stopLocalRecording();
       break;
     case 'chat':
-      addChat(msg.name || 'Guest', msg.text || '');
+      addChatEntry({ name: String(msg.name || 'Guest'), text: String(msg.text || ''), atSec: Number(msg.atSec) || -1 }, false);
       break;
     case 'marker':
-      addMarker(msg.at || 0, msg.by || 'Guest', false, msg.label || '');
+      addMarker(Number(msg.at) || 0, String(msg.by || 'Guest'), false, msg.label || '');
       break;
   }
 }
 
 $('btn-copy-link').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($('share-link').textContent); $('copy-msg').textContent = 'Link copied — send it to your guest.'; }
+  try { await navigator.clipboard.writeText($('share-link').textContent); $('copy-msg').textContent = 'Link copied — send it to your guests.'; }
   catch (e) { $('copy-msg').textContent = 'Copy failed — long-press / right-click the link to copy it.'; }
 });
 
 $('btn-copy-invite').addEventListener('click', async () => {
   const link = $('share-link').textContent;
-  const msg = `Hi! I'd like to record a conversation with you on GuestMint — it's free and there's nothing to install or sign up for.\n\nOpen this link in Chrome on your computer: ${link}\nIf it asks for a room code, it's ${formatRoomCode(S.code)}.\n\nWe each record on our own device, so both voices stay clear. See you there!`;
+  const msg = `Hi! I'd like to record a conversation with you on GuestMint — it's free and there's nothing to install or sign up for.\n\nOpen this link in Chrome on your computer: ${link}\nIf it asks for a room code, it's ${formatRoomCode(S.code)}.\n\nUp to ${MAX_GUESTS} guests can join the same room. We each record on our own device, so every voice stays clear. See you there!`;
   try { await navigator.clipboard.writeText(msg); $('copy-msg').textContent = 'Invite message copied — paste it into WhatsApp, email, anywhere.'; }
   catch (e) { $('copy-msg').textContent = 'Copy failed — copy the link above and send it with your own message.'; }
 });
@@ -528,6 +764,7 @@ function pickMime() {
 
 function startLocalRecording() {
   if (S.recording || !S.localStream) return;
+  if (!S.sessionPeople) S.sessionPeople = [...S.people];
   const mime = pickMime();
   S.localChunks = [];
   try {
@@ -545,42 +782,64 @@ function startLocalRecording() {
   $('btn-marker').disabled = false;
   clearInterval(S.recTimer);
   S.recTimer = setInterval(() => { $('rec-time').textContent = fmtTime((performance.now() - S.recStartedAt) / 1000); }, 250);
-  maybeStartBackup();
+  // Host: start a backup of every guest already streaming.
+  for (const rec of S.peers.values()) maybeStartBackup(rec.id);
 }
 
-function maybeStartBackup() {
-  // HOST ONLY: a lower-bitrate recording of the guest's incoming stream.
-  // It is the safety net, never the main track — and it is labelled so.
-  if (S.role !== 'host' || !S.recording || !S.remoteStream || S.backupRec) return;
+function maybeStartBackup(remoteId) {
+  // HOST ONLY: a lower-bitrate recording of one guest's incoming
+  // stream — one backup per guest, attributed to that guest. It is
+  // the safety net, never the main track, and it is labelled so.
+  if (S.role !== 'host' || !S.recording) return;
+  const rec = S.peers.get(remoteId);
+  if (!rec || !rec.stream || rec.backupRec) return;
   const mime = pickMime();
-  S.backupChunks = [];
+  rec.backupChunks = [];
   try {
-    S.backupRec = new MediaRecorder(S.remoteStream, {
+    rec.backupRec = new MediaRecorder(rec.stream, {
       ...(mime ? { mimeType: mime } : {}),
       audioBitsPerSecond: 48000, videoBitsPerSecond: 300000,
     });
   } catch (e) { return; }
-  S.backupRec.ondataavailable = e => { if (e.data && e.data.size) S.backupChunks.push(e.data); };
-  S.backupRec.onstop = () => {
-    if (S.backupChunks.length) {
+  rec.backupRec.ondataavailable = e => { if (e.data && e.data.size) rec.backupChunks.push(e.data); };
+  rec.backupRec.onstop = () => {
+    const chunks = rec.backupChunks;
+    const mimeType = rec.backupRec ? rec.backupRec.mimeType : '';
+    rec.backupRec = null;
+    rec.backupChunks = [];
+    if (chunks.length) {
+      const name = personName(remoteId);
       const backupTrack = {
-        title: `${S.peerName || 'Guest'} — backup (live-stream copy)`,
-        person: S.peerName || 'Guest', roleName: 'guest-backup',
-        blob: new Blob(S.backupChunks, { type: S.backupRec.mimeType || 'video/webm' }),
-        ext: (S.backupRec.mimeType || '').includes('mp4') ? 'mp4' : 'webm',
+        title: `${name} — backup (live-stream copy)`,
+        person: name, roleName: 'guest-backup',
+        blob: new Blob(chunks, { type: mimeType || 'video/webm' }),
+        ext: (mimeType || '').includes('mp4') ? 'mp4' : 'webm',
         note: 'Recorded from the live call stream on the host’s device, so it follows the connection quality. The guest’s own local recording is the good one — this is only a safety net.',
       };
       S.tracks.push(backupTrack);
       vaultSave(backupTrack);
     }
-    S.backupRec = null;
     maybeShowStudio();
   };
-  S.backupRec.start(1000);
+  rec.backupRec.start(1000);
+}
+
+function stopBackup(remoteId, finalize = false) {
+  const rec = S.peers.get(remoteId);
+  if (rec && rec.backupRec && rec.backupRec.state !== 'inactive') {
+    try { rec.backupRec.stop(); } catch (e) { rec.backupRec = null; }
+  } else if (rec && finalize) {
+    rec.backupRec = null;
+  }
+}
+
+function anyBackupActive() {
+  for (const rec of S.peers.values()) if (rec.backupRec) return true;
+  return false;
 }
 
 function stopLocalRecording() {
-  if (S.backupRec && S.backupRec.state !== 'inactive') S.backupRec.stop();
+  for (const rec of S.peers.values()) stopBackup(rec.id);
   if (S.localRec && S.localRec.state !== 'inactive') { S.localRec.stop(); }
   else finishLocalTrack();
 }
@@ -592,14 +851,19 @@ function finishLocalTrack() {
   $('rec-dot').classList.remove('on');
   $('rec-label').textContent = 'Recording stopped';
   $('btn-marker').disabled = true;
+  // A recording that ends with no data captured (a stalled recorder,
+  // a muted-by-the-OS mic) must never strand the user on the call
+  // screen: the studio still opens, with the gap stated plainly.
+  if (wasRecording && !S.localChunks.length) S.localTrackEmpty = true;
+  if (wasRecording) S.sessionEnded = true;
   if (wasRecording && S.localChunks.length) {
     // A real session just finished: log it in this device's history
-    // (date, episode, the other person, and the length the on-screen
+    // (date, episode, the other people, and the length the on-screen
     // recording timer actually reached).
     addHistoryEntry(store, {
       at: Date.now(),
       showTitle: S.showTitle,
-      otherName: S.peerName,
+      otherName: namesLine(S.sessionPeople || S.people),
       role: S.role,
       durationSec: (performance.now() - S.recStartedAt) / 1000,
     });
@@ -622,21 +886,21 @@ let studioShown = false;
 function maybeShowStudio() {
   if (studioShown) return;
   if (S.recording) return;
-  if (S.backupRec) return; // backup still flushing
-  if (!S.tracks.length) return;
+  if (anyBackupActive()) return; // a backup is still flushing
+  if (!S.tracks.length && !S.sessionEnded) return;
   studioShown = true;
   buildStudio();
 }
 
 $('btn-record').addEventListener('click', () => {
   if (S.role !== 'host') return;
-  if (S.conn && S.conn.open) S.conn.send({ t: 'rec-start' });
+  broadcast({ t: 'rec-start' });
   startLocalRecording();
 });
 
 $('btn-stop').addEventListener('click', () => {
   if (S.recording) {
-    if (S.role === 'host' && S.conn && S.conn.open) S.conn.send({ t: 'rec-stop' });
+    if (S.role === 'host') broadcast({ t: 'rec-stop' });
     stopLocalRecording();
   } else if (S.tracks.length) {
     maybeShowStudio();
@@ -660,31 +924,79 @@ $('btn-cam').addEventListener('click', () => {
   $('btn-cam').textContent = t.enabled ? '📷 Camera on' : '🚫 Camera off';
 });
 
-/* ---------------- Chat + markers ---------------- */
+/* ---------------- Chat + markers ----------------
+   Chat lives docked beside the stage on desktop and in a toggle
+   sheet on mobile — the recording screen never scrolls, so nobody
+   leaves the recording to send a message. Host-relayed: a guest's
+   message travels to the host's browser, which passes it to the
+   other guests; media never relays, only these small text events. */
 
-function addChat(who, text) {
+function chatClock() {
+  return S.recording && S.recStartedAt ? (performance.now() - S.recStartedAt) / 1000 : -1;
+}
+
+function addChatEntry({ name, text, atSec }, mine) {
+  S.chatLog.push({ name, text, atSec: Number.isFinite(atSec) ? atSec : -1 });
   const p = document.createElement('p');
   const b = document.createElement('span');
-  b.className = 'who'; b.textContent = who + ': ';
+  b.className = 'who'; b.textContent = name + (mine ? ' (you)' : '') + ': ';
   p.appendChild(b);
   p.appendChild(document.createTextNode(text));
   $('chat-log').appendChild(p);
   $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  if (!mine) bumpChatBadge();
 }
+
+function addChatSystem(text) {
+  const p = document.createElement('p');
+  p.className = 'sys';
+  p.textContent = text;
+  $('chat-log').appendChild(p);
+  $('chat-log').scrollTop = $('chat-log').scrollHeight;
+}
+
+function bumpChatBadge() {
+  const side = $('sess-side');
+  if (side && side.classList.contains('open')) return;
+  if (window.matchMedia && window.matchMedia('(min-width: 901px)').matches) return;
+  S.chatUnread++;
+  const badge = $('chat-badge');
+  badge.textContent = String(S.chatUnread);
+  badge.classList.remove('hidden');
+}
+
+$('btn-chat-toggle').addEventListener('click', () => {
+  const side = $('sess-side');
+  const open = side.classList.toggle('open');
+  $('btn-chat-toggle').setAttribute('aria-expanded', String(open));
+  if (open) {
+    S.chatUnread = 0;
+    $('chat-badge').classList.add('hidden');
+    $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  }
+});
+
 $('chat-form').addEventListener('submit', e => {
   e.preventDefault();
   const text = $('chat-input').value.trim();
   if (!text) return;
   $('chat-input').value = '';
-  addChat(S.myName + ' (you)', text);
-  if (S.conn && S.conn.open) S.conn.send({ t: 'chat', name: S.myName, text });
+  const entry = { name: S.myName, text, atSec: chatClock() };
+  addChatEntry(entry, true);
+  const msg = { t: 'chat', ...entry };
+  if (S.role === 'host') broadcast(msg);
+  else if (S.hostConn && S.hostConn.open) { try { S.hostConn.send(msg); } catch (err) {} }
 });
 
-function addMarker(sec, by, broadcast, label = '') {
+function addMarker(sec, by, broadcastIt, label = '') {
   S.markers.push({ sec, by, label: sanitizeMarkerLabel(label) });
   S.markers.sort((a, b) => a.sec - b.sec);
   renderMarkers();
-  if (broadcast && S.conn && S.conn.open) S.conn.send({ t: 'marker', at: sec, by: S.myName, label: sanitizeMarkerLabel(label) });
+  if (broadcastIt) {
+    const msg = { t: 'marker', at: sec, by: S.myName, label: sanitizeMarkerLabel(label) };
+    if (S.role === 'host') broadcast(msg);
+    else if (S.hostConn && S.hostConn.open) { try { S.hostConn.send(msg); } catch (err) {} }
+  }
 }
 function renderMarkers() {
   const ul = $('marker-list');
@@ -717,7 +1029,10 @@ function startQualityPolling() {
   clearInterval(S.qualityTimer);
   S.qualityTimer = setInterval(async () => {
     try {
-      const pc = S.call && S.call.peerConnection;
+      let pc = null;
+      for (const rec of S.peers.values()) {
+        if (rec.call && rec.call.peerConnection) { pc = rec.call.peerConnection; break; }
+      }
       if (!pc) return;
       const stats = await pc.getStats();
       let rtt = null, jitter = null;
@@ -771,10 +1086,25 @@ function drawWave(canvas, peaks) {
   }
 }
 
+function notesText() {
+  const people = S.sessionPeople || S.people;
+  return formatShowNotes({
+    title: S.showTitle,
+    when: new Date().toLocaleString(),
+    names: people.map(p => p.name).join(' + ') || S.myName,
+    markers: S.markers,
+  });
+}
+
 async function buildStudio() {
   showScreen('studio');
-  if (S.role === 'guest') $('guest-send-note').classList.remove('hidden');
-  $('notes-summary').textContent = `${S.showTitle} — with ${S.myName}${S.peerName ? ' and ' + S.peerName : ''}. ${S.markers.length} marker${S.markers.length === 1 ? '' : 's'}.`;
+  if (S.role === 'guest' && !S.packageMode) $('guest-send-note').classList.remove('hidden');
+  else $('guest-send-note').classList.add('hidden');
+  const people = S.sessionPeople || S.people;
+  const names = people.map(p => p.name).join(', ');
+  $('notes-summary').textContent = S.packageMode
+    ? `${S.showTitle} — opened from a session package. People: ${names || '—'}. ${S.markers.length} marker${S.markers.length === 1 ? '' : 's'}.`
+    : `${S.showTitle} — with ${names || S.myName}. ${S.markers.length} marker${S.markers.length === 1 ? '' : 's'}.`;
   const nm = $('notes-markers');
   nm.innerHTML = '';
   for (const m of S.markers) {
@@ -784,27 +1114,83 @@ async function buildStudio() {
     li.appendChild(document.createTextNode(` — ${m.label ? m.label + ' ' : ''}(${m.by})`));
     nm.appendChild(li);
   }
+  renderChatCard();
   renderVaultPanels();
   const list = $('track-list');
   list.innerHTML = '';
+  if (S.localTrackEmpty && !S.packageMode) {
+    const warn = document.createElement('div');
+    warn.className = 'card';
+    const h = document.createElement('h3'); h.textContent = 'Your own track came back empty';
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = 'The recording on this device captured no audio this time — nothing was saved for your own voice. If other tracks appear below, they are safe. Next time, check the mic meter moves when you speak before pressing Record.';
+    warn.appendChild(h); warn.appendChild(p);
+    list.appendChild(warn);
+  }
   for (const track of S.tracks) list.appendChild(await buildTrackCard(track));
   if (S.tracks.length >= 2) list.appendChild(buildMixCard());
+  list.appendChild(buildPackageCard());
 }
 
-/* Quick mix: one combined WAV from the tracks held on THIS device
-   (for the host: their own track + the guest backup). Labelled
-   honestly — the backup follows the live connection and the tracks
-   are lined up from their starts; the separate tracks above are the
-   quality masters. */
+/* The session's chat, readable after the session (and inside the
+   package). Shown only when something was actually said. */
+function renderChatCard() {
+  const card = $('studio-chat-card');
+  const log = $('studio-chat-log');
+  card.classList.toggle('hidden', !S.chatLog.length);
+  log.innerHTML = '';
+  for (const m of S.chatLog) {
+    const p = document.createElement('p');
+    const b = document.createElement('span');
+    b.className = 'who'; b.textContent = `${m.name}: `;
+    p.appendChild(b);
+    p.appendChild(document.createTextNode(m.text));
+    log.appendChild(p);
+  }
+}
+
+/* Mix every track held on THIS device into one mono WAV blob.
+   Shared by the Quick-mix card and the session-package builder, so
+   the mix inside a package is the same mix the card offers. Throws
+   when a track cannot be decoded here; callers decide how to say so. */
+async function makeMixBlob() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  try {
+    const decodedTracks = [];
+    for (const track of S.tracks) {
+      const buf = await track.blob.arrayBuffer();
+      const audioBuf = await ctx.decodeAudioData(buf);
+      decodedTracks.push({
+        sampleRate: audioBuf.sampleRate,
+        channels: Array.from({ length: audioBuf.numberOfChannels }, (_, c) => audioBuf.getChannelData(c).slice()),
+      });
+    }
+    const out = mixDown(decodedTracks);
+    return {
+      blob: new Blob([encodeWav(out.channels, out.sampleRate)], { type: 'audio/wav' }),
+      seconds: out.channels[0].length / out.sampleRate,
+    };
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
+/* Quick mix: one combined WAV from the tracks held on THIS device.
+   Labelled honestly — on the host it includes the guests' live
+   backups (which follow the connection); the separate tracks are
+   the quality masters, and each guest's own device holds their main
+   track. */
 function buildMixCard() {
   const card = document.createElement('div');
   card.className = 'track';
   card.innerHTML = `
-    <h3>Quick mix — one file with both voices</h3>
-    <div class="meta">Just want one file to listen to or share? This mixes the tracks on this device into a single mono WAV. Honest limits: your guest's side here is the live backup, so it follows the connection quality, and the tracks are lined up from their starts. For the real edit, use the separate tracks above — they are the quality masters.</div>
+    <h3>Quick mix — one file with every voice on this device</h3>
+    <div class="meta">Just want one file to listen to or share? This mixes the tracks held on this device into a single mono WAV. Honest limits: a guest's side here is the live backup, so it follows the connection quality, and the tracks are lined up from their starts. For the real edit, use the separate tracks — they are the quality masters.</div>
     <p class="clean-result"></p>
     <div class="btn-row">
-      <button class="btn small mix-run" style="flex:0 0 auto;">🎚 Mix both tracks (WAV)</button>
+      <button class="btn small mix-run" style="flex:0 0 auto;">🎚 Mix all tracks (WAV)</button>
     </div>`;
   const result = card.querySelector('.clean-result');
   card.querySelector('.mix-run').addEventListener('click', async () => {
@@ -812,29 +1198,122 @@ function buildMixCard() {
     btn.disabled = true;
     result.textContent = 'Mixing…';
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const decodedTracks = [];
-      for (const track of S.tracks) {
-        const buf = await track.blob.arrayBuffer();
-        const audioBuf = await ctx.decodeAudioData(buf);
-        decodedTracks.push({
-          sampleRate: audioBuf.sampleRate,
-          channels: Array.from({ length: audioBuf.numberOfChannels }, (_, c) => audioBuf.getChannelData(c).slice()),
-        });
-      }
-      ctx.close().catch(() => {});
-      const out = mixDown(decodedTracks);
-      const blob = new Blob([encodeWav(out.channels, out.sampleRate)], { type: 'audio/wav' });
+      const mix = await makeMixBlob();
       smartlinkOnce();
-      download(blob, trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'mix', ext: 'wav' }));
-      result.textContent = `Mixed: ${fmtTime(out.channels[0].length / out.sampleRate)} — downloaded as one WAV.`;
+      download(mix.blob, trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'mix', ext: 'wav' }));
+      result.textContent = `Mixed: ${fmtTime(mix.seconds)} — downloaded as one WAV.`;
     } catch (e) {
-      result.textContent = 'This browser could not decode a track for mixing — the separate downloads above still work.';
+      result.textContent = 'This browser could not decode a track for mixing — the separate downloads still work.';
     }
     btn.disabled = false;
   });
   return card;
+}
+
+/* The whole-session package: one .zip with every track held on this
+   device, the mix, the show notes and the chat — a file the user
+   owns outright, openable here later (or anywhere) to get the
+   tracks back. Honest scope, said on the card: a package holds the
+   tracks THIS device recorded or backed up; each guest's own device
+   holds their main track. */
+function buildPackageCard() {
+  const card = document.createElement('div');
+  card.className = 'track';
+  card.innerHTML = `
+    <h3>Whole-session package (.zip)</h3>
+    <div class="meta">One file with everything from this session: every track on this device, the quick mix, the show notes and the chat log, plus a small index (session.json) that lets GuestMint reopen the package later — use “Open a session package” on the home page or below. A package holds the tracks recorded or backed up on THIS device; each guest's main track lives on their own device, so collect theirs too for the complete set.</div>
+    <p class="clean-result pkg-result"></p>
+    <div class="btn-row">
+      <button class="btn small pkg-download" style="flex:0 0 auto;">⬇ Download the whole session (.zip)</button>
+      <label class="btn small secondary" style="flex:0 0 auto; cursor:pointer;">Open a session package
+        <input type="file" class="pkg-file-studio" accept=".zip,application/zip" style="display:none">
+      </label>
+    </div>`;
+  const result = card.querySelector('.pkg-result');
+  card.querySelector('.pkg-download').addEventListener('click', async () => {
+    const btn = card.querySelector('.pkg-download');
+    btn.disabled = true;
+    result.textContent = 'Building your package…';
+    try {
+      let mixBlob = null;
+      let mixNote = '';
+      if (S.tracks.length >= 2) {
+        try { mixBlob = (await makeMixBlob()).blob; }
+        catch (e) { mixNote = ' The quick mix could not be built in this browser, so the package carries the separate tracks without it.'; }
+      }
+      const people = (S.sessionPeople || S.people).map(p => ({ name: p.name, role: p.role }));
+      const durationSec = S.tracks.length && S.recStartedAt && !S.packageMode
+        ? Math.max(0, (performance.now() - S.recStartedAt) / 1000)
+        : 0;
+      const manifest = buildManifest({
+        show: S.showTitle,
+        recordedAt: Date.now(),
+        durationSec,
+        people: people.length ? people : [{ name: S.myName, role: S.role || 'host' }],
+        markers: S.markers,
+        chat: S.chatLog,
+        tracks: S.tracks.map(t => ({
+          filename: trackFilename({ show: S.showTitle, person: t.person, role: t.roleName, kind: 'original', ext: t.ext }),
+          person: t.person, role: t.roleName, kind: t.roleName === 'guest-backup' ? 'backup' : 'original',
+        })),
+        hasMix: !!mixBlob,
+      });
+      const blob = await buildSessionPackage({
+        manifest,
+        notesText: notesText(),
+        tracks: S.tracks.map(t => ({
+          filename: trackFilename({ show: S.showTitle, person: t.person, role: t.roleName, kind: 'original', ext: t.ext }),
+          blob: t.blob,
+        })),
+        mixBlob,
+      });
+      smartlinkOnce();
+      download(blob, packageFilename(S.showTitle));
+      result.textContent = `Package downloaded — ${S.tracks.length} track${S.tracks.length === 1 ? '' : 's'}${mixBlob ? ', the mix' : ''}, notes and chat inside.${mixNote}`;
+    } catch (e) {
+      result.textContent = 'The package could not be built in this browser — the separate track downloads above still work.';
+    }
+    btn.disabled = false;
+  });
+  card.querySelector('.pkg-file-studio').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) handleOpenPackage(f, null, result);
+  });
+  return card;
+}
+
+/* Open a package file the user picked (lobby or studio): rebuild the
+   studio from its manifest — tracks become ordinary track cards, so
+   clean-up, downloads and re-packaging all work on them. */
+async function handleOpenPackage(file, msgElId, resultEl) {
+  const say = msg => {
+    if (resultEl) resultEl.textContent = msg;
+    if (msgElId) { const el = $(msgElId); if (el) el.textContent = msg; }
+  };
+  say('Opening your package…');
+  try {
+    const { manifest, files } = await openSessionPackage(file);
+    S.packageMode = true;
+    studioShown = true;
+    S.showTitle = manifest.show || 'GuestMint Session';
+    S.sessionPeople = (manifest.people || []).map(p => ({ id: '', name: p.name, role: p.role }));
+    S.people = S.sessionPeople;
+    S.markers = (manifest.markers || []).map(m => ({ sec: m.sec, by: m.by, label: m.label || '' }));
+    S.chatLog = (manifest.chat || []).map(m => ({ name: m.name, text: m.text, atSec: m.atSec }));
+    S.tracks = manifest.tracks.map(t => ({
+      title: `${t.person} — ${t.kind === 'backup' ? 'backup (live-stream copy)' : 'main track'} (from package)`,
+      person: t.person,
+      roleName: t.kind === 'backup' ? 'guest-backup' : (t.role === 'host' ? 'host' : 'guest'),
+      blob: files.get(t.file),
+      ext: (t.file.split('.').pop() || 'webm').toLowerCase(),
+      note: 'From a session package recorded with GuestMint. The bytes are exactly what was recorded — opening a package changes nothing.',
+    }));
+    say('');
+    buildStudio();
+  } catch (e) {
+    say(e.message || 'That file could not be opened as a session package.');
+  }
 }
 
 async function buildTrackCard(track) {
@@ -937,17 +1416,11 @@ $('btn-download-notes').addEventListener('click', () => {
   // The show-notes .txt is a genuine download like the track downloads:
   // same once-per-session Smartlink pattern as the WAV/track downloads.
   smartlinkOnce();
-  const text = formatShowNotes({
-    title: S.showTitle,
-    when: new Date().toLocaleString(),
-    names: `${S.myName}${S.peerName ? ' + ' + S.peerName : ''}`,
-    markers: S.markers,
-  });
-  download(new Blob([text], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
+  download(new Blob([notesText()], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
 });
 $('btn-again').addEventListener('click', () => { location.href = location.pathname; });
 
 /* Warn before closing the tab while there are undownloaded tracks. */
 window.addEventListener('beforeunload', e => {
-  if (S.recording || (studioShown && S.tracks.length)) { e.preventDefault(); e.returnValue = ''; }
+  if (S.recording || (studioShown && S.tracks.length && !S.packageMode)) { e.preventDefault(); e.returnValue = ''; }
 });
