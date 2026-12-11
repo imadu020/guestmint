@@ -446,3 +446,8 @@ body.in-session #screen-call { padding: 0; animation: none; }
   .sess-side.open { transform: translateY(0); }
   .sess-side .chat { flex: none; height: 260px; }
 }
+
+/* Accessibility: skip link (visually hidden until keyboard focus) + heading level fix keeps same size */
+.skip-link{position:absolute;left:-9999px;top:0;z-index:1000;background:#111;color:#fff;padding:12px 18px;border-radius:0 0 10px 0;font-weight:700}
+.skip-link:focus-visible{left:0;outline:3px solid currentColor;outline-offset:-3px}
+.card h2{margin:0 0 6px;font-size:1.15rem}
