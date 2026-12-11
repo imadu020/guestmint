@@ -451,3 +451,6 @@ body.in-session #screen-call { padding: 0; animation: none; }
 .skip-link{position:absolute;left:-9999px;top:0;z-index:1000;background:#111;color:#fff;padding:12px 18px;border-radius:0 0 10px 0;font-weight:700}
 .skip-link:focus-visible{left:0;outline:3px solid currentColor;outline-offset:-3px}
 .card h2{margin:0 0 6px;font-size:1.15rem}
+
+/* Mobile overflow guard (11 Dec): third-party ad content (native widget) can inject wider than the viewport (416px at 390) — contain it inside the slot with inner scroll; ad code/keys untouched, desktop unchanged. */
+@media (max-width:760px){.ad-slot{max-width:100%;overflow-x:auto;overflow-y:hidden}.ad-slot iframe,.ad-slot img{max-width:100%}}
