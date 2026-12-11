@@ -107,7 +107,11 @@ intents and confirmed the competitive frame:
 - Local serve: `/`, all 3 new pages, sitemap, robots → 200.
 - Internal-link sweep: 0 broken; sitemap == pages on disk (16/16);
   all JSON-LD parses; ads.js diff empty.
-- Deploy + live-verify + IndexNow: see commit history / run report.
+- Commit `ed7fc25` pushed to `main` (ls-remote verified); Cloudflare Pages
+  auto-deployed; live-verified 200 + new titles/badge on `/`,
+  `/free-cleanfeed-alternative/`, `/double-ender-recording/`,
+  `/guides/remote-podcast-troubleshooting/`; live sitemap = 16 URLs.
+- IndexNow: 16 URLs submitted, HTTP 200.
 
 ## Deferrals (parked, not blockers)
 - Real cross-device WebRTC session (host + guests on separate devices) —
