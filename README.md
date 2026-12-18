@@ -46,6 +46,11 @@ PhotoMint #AEEA00, and all earlier properties).
 - `tests/run-tests.mjs` — Node unit tests (`npm test`)
 - `tools/boot-proof.mjs` — headless Chromium boot + two-tab call proof
 
+Guides include the echo-fix guide (`guides/fix-echo-remote-podcast-recording/`,
+18 Dec 2026): symptom picker for speaker leak / bleed / double join / room
+reverb / already-recorded echo, plus a copy-paste guest headphone message.
+Live: https://guestmint.pages.dev/guides/fix-echo-remote-podcast-recording/
+
 ## IndexNow
 
 Key file `2d728c090981ab734f9ceefce0028029.txt` in the repo root
