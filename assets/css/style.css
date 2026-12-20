@@ -309,11 +309,10 @@ footer.site a { color: #fff; font-weight: 600; text-decoration: none; }
 /* CLS reserves: each slot holds the height its filled ad (label incl.)
    will occupy, so a loading ad never shoves the page. */
 .ad-slot[data-slot="page-top"]{min-height:118px}
-.ad-slot[data-slot="page-bottom"]{min-height:278px}
-.ad-slot[data-slot="studio"]{min-height:278px}
 .ad-label{display:none;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#666;text-align:center;margin-bottom:6px}
 .ad-slot.filled .ad-label{display:block}
-@media (max-width:760px){.ad-slot.leader-slot{display:none}}
+.hero p.broker-note{font-size:.95rem;line-height:1.55;color:rgba(255,255,255,.85);max-width:640px;margin:14px auto 0}
+.hero p.broker-note a{color:#fff;text-decoration:underline}
 
 /* Pass 2 refinement: focus/selection states, anchor offset, reduced motion, 360px header.
    In-call carve-out kept: nothing here changes #screen-call type or geometry —

@@ -2,7 +2,9 @@
    (PeerJS cloud broker; media flows peer-to-peer in a mesh), synced
    LOCAL recording on every device, in-session chat, markers, the
    post-session clean-up studio and whole-session packages.
-   There is no GuestMint server: nothing is uploaded anywhere.
+   No GuestMint server holds recordings: a public PeerJS broker
+   introduces browsers (connection metadata/IPs only); recordings
+   stay local and are never uploaded.
    A room is one host + up to 5 guests. The host's browser is the
    room's authority: it keeps the roster, relays chat and markers,
    and starts/stops the recording on every device at once. */
@@ -69,7 +71,7 @@ function personName(id, fallback = 'Guest') {
 /* ---------------- Saved setup + history (this device only) ----------------
    The host's session setup (name, episode title, device-check choices)
    and a list of finished sessions live in this browser's localStorage.
-   Nothing is uploaded — GuestMint has no server to upload to. */
+   Nothing is uploaded — recordings stay on this device. */
 
 const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
 let savedSetup = loadSetup(store);
@@ -162,7 +164,6 @@ async function renderVaultPanels() {
       const dl = document.createElement('button');
       dl.className = 'btn small secondary'; dl.textContent = '⬇ Download';
       dl.addEventListener('click', () => {
-        smartlinkOnce();
         download(item.blob, item.filename || trackFilename({ show: item.title, person: item.person, role: item.roleName, kind: 'original', ext: item.ext }));
       });
       const del = document.createElement('button');
@@ -199,7 +200,7 @@ function startHostSession() {
 }
 $('btn-create').addEventListener('click', startHostSession);
 
-$('btn-join').addEventListener('click', () => {
+function joinSession() {
   const name = $('guest-name').value.trim();
   if (!name) return setErr('join-error', 'Please enter your name — your host will see it.');
   const code = parseRoomCode($('join-code').value);
@@ -208,7 +209,16 @@ $('btn-join').addEventListener('click', () => {
   S.myName = name;
   S.code = code;
   enterCheck();
-});
+}
+$('btn-join').addEventListener('click', joinSession);
+for (const id of ['host-name', 'show-title']) {
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') startHostSession(); });
+  $(id).addEventListener('input', () => setErr('create-error', ''));
+}
+for (const id of ['guest-name', 'join-code']) {
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') joinSession(); });
+  $(id).addEventListener('input', () => setErr('join-error', ''));
+}
 
 /* A guest who opens the shared link lands with the code pre-filled. */
 const urlCode = parseRoomCode(location.search);
@@ -241,10 +251,16 @@ async function startPreview() {
         S.audioOnly = true;
       } catch (e2) {
         setErr('check-error', 'We couldn’t reach a microphone. Check the browser’s permission (the icon in the address bar) and try again — a recording studio needs a mic.');
+        $('check-novideo').innerHTML = 'Microphone blocked.<br>Allow mic access in the address bar, then try again.';
+        $('check-novideo').classList.remove('hidden');
+        $('check-status').textContent = 'Waiting for a working microphone — you cannot enter the room yet.';
         return;
       }
     } else {
       setErr('check-error', 'We couldn’t reach a microphone. Check the browser’s permission (the icon in the address bar) and try again.');
+      $('check-novideo').innerHTML = 'Microphone blocked.<br>Allow mic access in the address bar, then try again.';
+      $('check-novideo').classList.remove('hidden');
+      $('check-status').textContent = 'Waiting for a working microphone — you cannot enter the room yet.';
       return;
     }
   }
@@ -1058,19 +1074,6 @@ function download(blob, filename) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
-/* Adsterra Smartlink — the site's real Smartlink URL, the same one the
-   footer carries as its labelled "Sponsored" link. On a genuine
-   recorded-track download the download proceeds normally and the
-   Smartlink also opens once per browser session (sessionStorage gate)
-   in a new tab. It never blocks, delays or replaces the download. */
-const SMARTLINK_URL = 'https://arwf.org/4/2ce1ce7ed4287aa7296ef089b6a4412c';
-function smartlinkOnce() {
-  try {
-    if (sessionStorage.getItem('gm-smartlink-opened')) return;
-    sessionStorage.setItem('gm-smartlink-opened', '1');
-    window.open(SMARTLINK_URL, '_blank', 'noopener');
-  } catch (e) { /* an ad must never break a download */ }
-}
 
 function drawWave(canvas, peaks) {
   const ctx = canvas.getContext('2d');
@@ -1199,7 +1202,6 @@ function buildMixCard() {
     result.textContent = 'Mixing…';
     try {
       const mix = await makeMixBlob();
-      smartlinkOnce();
       download(mix.blob, trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'mix', ext: 'wav' }));
       result.textContent = `Mixed: ${fmtTime(mix.seconds)} — downloaded as one WAV.`;
     } catch (e) {
@@ -1267,7 +1269,6 @@ function buildPackageCard() {
         })),
         mixBlob,
       });
-      smartlinkOnce();
       download(blob, packageFilename(S.showTitle));
       result.textContent = `Package downloaded — ${S.tracks.length} track${S.tracks.length === 1 ? '' : 's'}${mixBlob ? ', the mix' : ''}, notes and chat inside.${mixNote}`;
     } catch (e) {
@@ -1387,11 +1388,10 @@ async function buildTrackCard(track) {
     card.querySelector('.cc-strength-val').textContent = e.target.value + '%';
   });
   card.querySelector('.cc-dl-orig').addEventListener('click', () => {
-    smartlinkOnce();
     download(track.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'original', ext: track.ext }));
   });
   card.querySelector('.cc-dl-clean').addEventListener('click', () => {
-    if (cleaned) { smartlinkOnce(); download(cleaned.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'clean', ext: 'wav' })); }
+    if (cleaned) { download(cleaned.blob, trackFilename({ show: S.showTitle, person: track.person, role: track.roleName, kind: 'clean', ext: 'wav' })); }
   });
   card.querySelector('.cc-run').addEventListener('click', () => {
     if (!decoded) return;
@@ -1413,9 +1413,6 @@ async function buildTrackCard(track) {
 }
 
 $('btn-download-notes').addEventListener('click', () => {
-  // The show-notes .txt is a genuine download like the track downloads:
-  // same once-per-session Smartlink pattern as the WAV/track downloads.
-  smartlinkOnce();
   download(new Blob([notesText()], { type: 'text/plain' }), trackFilename({ show: S.showTitle, person: S.myName, role: 'session', kind: 'notes', ext: 'txt' }));
 });
 $('btn-again').addEventListener('click', () => { location.href = location.pathname; });

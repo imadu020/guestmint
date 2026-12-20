@@ -68,7 +68,8 @@ gtag('config', 'G-GS6G2HCK48');
     <div class="hero">
       <p class="eyebrow eyebrow--deep">Remote recording studio</p>
       <h1>Record your guests like they're <span class="hl">in the room</span>.</h1>
-      <p class="lede">Send one link. Up to <strong>5 guests</strong> join from their browsers — no app, no account. Everyone records on their own device, so every voice stays clear, then you download clean, separate tracks. <strong>Completely free</strong> — no sign-up, no uploads, no catch.</p>
+      <p class="lede">Send one link. Up to <strong>5 guests</strong> join from their browsers — no app, no account. Everyone records on their own device, so every voice stays clear, then you download clean, separate tracks. <strong>Completely free</strong> — no sign-up, and recordings are never uploaded.</p>
+      <p class="broker-note"><strong>How connecting works, honestly:</strong> there is no GuestMint server holding your recording. A public PeerJS broker introduces the browsers in a room — it sees connection metadata and the IP addresses needed to connect you, never your audio, video or recordings, which stay local on each device. <a href="/privacy/">Full privacy detail</a>.</p>
       <ol class="hero-steps">
         <li><strong>1.</strong> Start a session below</li>
         <li><strong>2.</strong> Send your guests the link</li>
@@ -85,7 +86,7 @@ gtag('config', 'G-GS6G2HCK48');
         <label class="field" for="show-title">Episode title</label>
         <input type="text" id="show-title" placeholder="e.g. The Morning Show — Ep 12" maxlength="80">
         <button class="btn" id="btn-create">Create my room →</button>
-        <p class="error" id="create-error"></p>
+        <p class="error" id="create-error" role="alert"></p>
       </div>
 
       <div class="card">
@@ -96,15 +97,17 @@ gtag('config', 'G-GS6G2HCK48');
         <label class="field" for="join-code">Room code</label>
         <input type="text" id="join-code" class="code-input" placeholder="ABC-234" maxlength="40">
         <button class="btn secondary" id="btn-join">Join the room →</button>
-        <p class="error" id="join-error"></p>
+        <p class="error" id="join-error" role="alert"></p>
       </div>
     </div>
 
+    <div class="ad-slot" data-slot="page-top"></div>
+
     <div class="proof-row">
       <div class="stat"><span class="stat-num">6</span><span class="stat-label">People per room — you plus up to 5 guests, each with their own separate local track</span></div>
-      <div class="stat"><span class="stat-num">0</span><span class="stat-label">Uploads of recordings to a server — there isn't one</span></div>
+      <div class="stat"><span class="stat-num">0</span><span class="stat-label">Recording uploads — every track stays on its owner's device</span></div>
       <div class="stat"><span class="stat-num">WAV</span><span class="stat-label">Cleaned export from the in-browser studio</span></div>
-      <div class="stat"><span class="stat-num">100%</span><span class="stat-label">Free — no sign-up, no account, no catch</span></div>
+      <div class="stat"><span class="stat-num">100%</span><span class="stat-label">Free — no sign-up, no account</span></div>
     </div>
 
     <div class="session-panel" aria-hidden="true">
@@ -172,7 +175,6 @@ gtag('config', 'G-GS6G2HCK48');
       <p class="ok-msg" id="pkg-open-lobby-msg"></p>
     </div>
 
-    <div class="ad-slot leader-slot" data-slot="page-top"></div>
     </div>
 
     <div class="feat-band bleed">
@@ -199,7 +201,7 @@ gtag('config', 'G-GS6G2HCK48');
         <div class="feat-card">
           <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6Z"/><path d="M9 12l2 2 4-4"/></svg></div>
           <h3>Recordings never uploaded</h3>
-          <p>There is no GuestMint server. A public broker only introduces the browsers, and your setup and history stay in this browser, on this device.</p>
+          <p>There is no GuestMint server holding recordings. A public PeerJS broker introduces the browsers (it sees connection metadata and IP addresses, never audio, video or recordings), and your setup and history stay in this browser, on this device.</p>
         </div>
         <div class="feat-card">
           <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S14 16 14.6 19"/><path d="M15.5 14.9c2.3.3 4.3 1.6 5 4.1"/></svg></div>
@@ -246,7 +248,7 @@ gtag('config', 'G-GS6G2HCK48');
         <select id="sel-cam"></select>
         <label class="field" for="sel-mic">Microphone</label>
         <select id="sel-mic"></select>
-        <p class="error" id="check-error"></p>
+        <p class="error" id="check-error" role="alert"></p>
         <p id="check-status" class="ok-msg"></p>
         <button class="btn" id="btn-enter">Looks good — enter the room →</button>
         <button class="btn secondary" id="btn-audio-only">Continue without camera</button>
@@ -293,7 +295,7 @@ gtag('config', 'G-GS6G2HCK48');
 
           <div class="videos tiles" id="tiles"></div>
 
-          <p class="error" id="call-error"></p>
+          <p class="error" id="call-error" role="alert"></p>
           <p class="rec-note" id="rec-note"></p>
         </div>
 
@@ -349,7 +351,7 @@ gtag('config', 'G-GS6G2HCK48');
       <p><strong>Guest — one important step:</strong> your track was recorded on <em>your</em> device, so your host cannot download it from their side. Download your track below and send the file to your host (WhatsApp, email or Drive — whatever you already use). Your host also kept a lower-quality live backup of your voice, just in case. The same goes for every guest: the complete set of main tracks is one file per person, each on their own device.</p>
     </div>
 
-    <p style="color:var(--muted); font-size:0.92rem;">Downloads are free. To keep GuestMint free, the first download in a session may also open a sponsor's page in a new tab — your file always downloads normally, never blocked or delayed.</p>
+    <p style="color:var(--muted); font-size:0.92rem;">Downloads are free and start straight away — no sponsor tab, nothing opens alongside your file.</p>
 
     <div id="track-list"></div>
 
@@ -376,7 +378,6 @@ gtag('config', 'G-GS6G2HCK48');
       <ul class="markers" id="vault-list-studio"></ul>
     </div>
 
-    <div class="ad-slot" data-slot="studio"></div>
   </section>
 
 <!--ENHANCE12_TIER2B--><style>.qa10{max-width:860px;margin:2.5rem auto;padding:1.4rem 1.2rem;border:1px solid rgba(127,127,127,.35);border-radius:16px;box-sizing:border-box}.qa10 *{box-sizing:border-box}.qa10 h2{margin-top:0}.qa10 h3{margin:1.1rem 0 .3rem}.qa10 p,.qa10 li{line-height:1.65}.qa10 .tbl{overflow-x:auto}.qa10 table{border-collapse:collapse;width:100%}.qa10 th,.qa10 td{border:1px solid rgba(127,127,127,.35);padding:.5rem;text-align:left}.qa10 .links{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}.qa10 .links a{border:1px solid currentColor;border-radius:999px;padding:.35rem .8rem;text-decoration:none}.qa10 .trust{font-weight:600;margin-top:1rem}</style><section class="qa10" aria-label="Answer in 10 seconds"><h2>Answer in 10 seconds</h2><h3>Why does Zoom audio sound bad for podcasts?</h3><p>Zoom compresses audio, suppresses supposed noise and records network dropouts permanently. It is optimised for meetings, not recordings.</p><h3>How do I get separate tracks per person without paying Riverside?</h3><p>Record each microphone locally with a double-ender tool like GuestMint — free, separate tracks, nothing uploaded.</p><h3>Do guests need to install an app or create an account?</h3><p>No. Guests join from a link in the browser; no install and no account.</p><p class="trust">✓ Free · ✓ No sign-up · ✓ Recordings stay on your devices — nothing uploaded</p><div class="links"><a href="/why-zoom-audio-sounds-bad-for-podcasts/">Why Zoom audio sounds bad</a><a href="/separate-track-recording/">Separate tracks</a><a href="/double-ender-recording/">Double-ender guide</a><a href="/record-podcast-online-free/">Record free</a><a href="/free-riverside-alternative/">Free Riverside alternative</a></div></section><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Why does Zoom audio sound bad for podcasts?", "acceptedAnswer": {"@type": "Answer", "text": "Zoom compresses audio, suppresses supposed noise and records network dropouts permanently. It is optimised for meetings, not recordings."}}, {"@type": "Question", "name": "How do I get separate tracks per person without paying Riverside?", "acceptedAnswer": {"@type": "Answer", "text": "Record each microphone locally with a double-ender tool like GuestMint — free, separate tracks, nothing uploaded."}}, {"@type": "Question", "name": "Do guests need to install an app or create an account?", "acceptedAnswer": {"@type": "Answer", "text": "No. Guests join from a link in the browser; no install and no account."}}]}</script></main>
@@ -410,7 +411,6 @@ gtag('config', 'G-GS6G2HCK48');
   <h2>Related sites</h2>
   <div class="sister-grid"><a class="sister-card" style="--sc:#C51162" href="https://soundmint-b7t.pages.dev"><span class="sister-mark">S</span><span class="sister-body"><strong>SoundMint</strong><span>Beat maker &amp; voice studio</span></span><span class="sister-go">Open →</span></a><a class="sister-card" style="--sc:#00BFA5" href="https://cutmint.pages.dev"><span class="sister-mark">C</span><span class="sister-body"><strong>CutMint</strong><span>Auto video editor in your browser</span></span><span class="sister-go">Open →</span></a><a class="sister-card" style="--sc:#AA00FF" href="https://creatorsflow-ai.pages.dev"><span class="sister-mark">F</span><span class="sister-body"><strong>CreatorFlow</strong><span>Free tools and guides for YouTube creators</span></span><span class="sister-go">Open →</span></a></div>
 </section>
-<div class="ad-slot" data-slot="page-bottom"></div>
 <footer class="site">
   <div class="wrap">
     <nav>
@@ -420,9 +420,9 @@ gtag('config', 'G-GS6G2HCK48');
       <a href="/record-podcast-online-free/">Record free</a>
       <a href="/guides/remote-podcast-troubleshooting/">Troubleshooting</a>
       <a href="/privacy/">Privacy</a>
-      <a href="/#all-our-websites">All our websites</a> · <a href="https://arwf.org/4/2ce1ce7ed4287aa7296ef089b6a4412c" target="_blank" rel="sponsored noopener">Sponsored</a>
+      <a href="/#all-our-websites">All our websites</a>
     </nav>
-    <p>GuestMint is free. There is no GuestMint server and no account: calls connect browser-to-browser, and recordings are made and cleaned on your own device — they are never uploaded to a server. Best on Chrome desktop.</p>
+    <p>GuestMint is free, with no account. There is no GuestMint server holding recordings: a public PeerJS broker introduces the browsers (it sees connection metadata and IP addresses, never audio, video or recordings), calls then connect browser-to-browser, and recordings are made and cleaned on your own device — never uploaded. Best on Chrome desktop.</p>
   </div>
 </footer>
 

@@ -74,7 +74,7 @@ gtag('config', 'G-GS6G2HCK48');
 
   <h2>The third parties involved in connecting a call</h2>
   <ul>
-    <li><strong>A connection broker</strong> (PeerJS's free public cloud) introduces the browsers in a room so they can find each other — like a telephone exchange. It sees connection metadata (room codes and that browsers asked to connect), never your audio, video, recordings or files.</li>
+    <li><strong>A connection broker</strong> (PeerJS's free public cloud) introduces the browsers in a room so they can find each other — like a telephone exchange. It sees connection metadata — room codes, that browsers asked to connect, and the IP addresses needed to introduce them — never your audio, video, recordings or files.</li>
     <li><strong>STUN servers</strong> (Google's public ones) help the browsers find a path through home routers. They see network addresses, not content.</li>
     <li><strong>Cloudflare Pages</strong> serves this website's files, like any web host. It serves pages; it does not receive recordings.</li>
   </ul>
@@ -83,9 +83,8 @@ gtag('config', 'G-GS6G2HCK48');
   <p>Your <strong>recordings</strong> never touch any of these — but a normal visit to this website does, and you deserve the full list:</p>
   <ul>
     <li><strong>Google Analytics</strong> runs on every page (including this one) and tells us roughly how many people visit, which pages they open and what country they are in. It is analytics about <em>page visits</em>: it has no access to your calls, recordings, chat or markers, which never leave the browsers in the room.</li>
-    <li><strong>Adsterra</strong> serves the ads that keep GuestMint free. Its ad scripts load from Adsterra's own domains, and ad partners may use cookies to show and measure ads. No ad code runs inside the call screen, near the recording controls.</li>
+    <li><strong>Adsterra</strong> serves the ads that keep GuestMint free. One Native ad unit per page, near the top. Its ad scripts load from Adsterra's own domains, and ad partners may use cookies to show and measure ads. There is no popunder and no sponsor tab on downloads, and no ad code runs inside the call screen, near the recording controls.</li>
     <li><strong>Google Fonts</strong> supplies the typeface these pages are set in, so your browser makes one request to Google's font servers when a page loads.</li>
-    <li><strong>A sponsor link on downloads:</strong> to keep GuestMint free, the first time you download a recording, the show notes or a session package in a browsing session, a sponsor's page (the same link labelled "Sponsored" in the footer) may also open in a new tab. Your download always starts normally — it is never blocked, delayed or replaced.</li>
   </ul>
 
   <h2>What GuestMint stores about you</h2>
@@ -117,9 +116,9 @@ gtag('config', 'G-GS6G2HCK48');
       <a href="/record-podcast-online-free/">Record free</a>
       <a href="/guides/remote-podcast-troubleshooting/">Troubleshooting</a>
       <a href="/privacy/">Privacy</a>
-      <a href="/#all-our-websites">All our websites</a> · <a href="https://arwf.org/4/2ce1ce7ed4287aa7296ef089b6a4412c" target="_blank" rel="sponsored noopener">Sponsored</a>
+      <a href="/#all-our-websites">All our websites</a>
     </nav>
-    <p>GuestMint is free. There is no GuestMint server and no account: calls connect browser-to-browser, and recordings are made and cleaned on your own device — they are never uploaded to a server.</p>
+    <p>GuestMint is free, with no account. There is no GuestMint server holding recordings: a public PeerJS broker introduces the browsers (it sees connection metadata and IP addresses, never audio, video or recordings), calls then connect browser-to-browser, and recordings are made and cleaned on your own device — never uploaded.</p>
   </div>
 </footer>
 <script src="/assets/js/ads.js" defer></script>
